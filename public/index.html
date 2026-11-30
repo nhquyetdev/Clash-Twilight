@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>River Clash</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- ===== Thanh trên cùng: tên game + kết nối + ngôn ngữ ===== -->
+  <header id="topbar">
+    <div class="brand"><span class="logo">⚔</span> <span id="game-title">River Clash</span></div>
+    <div class="top-right">
+      <span id="conn-status" class="conn off" data-i18n="conn_off"></span>
+      <button id="btn-settings" class="btn small ghost" data-i18n-title="settings">⚙</button>
+    </div>
+  </header>
+
+  <!-- ===== Màn 1: nhập tên ===== -->
+  <section id="screen-name" class="screen active">
+    <div class="card center-card">
+      <h1 class="title-big">River Clash</h1>
+      <p class="subtitle" data-i18n="tagline"></p>
+      <label class="field">
+        <span data-i18n="your_name"></span>
+        <input id="inp-name" maxlength="16" autocomplete="off">
+      </label>
+      <button id="btn-play" class="btn big primary" data-i18n="play"></button>
+    </div>
+  </section>
+
+  <!-- ===== Màn 2: danh sách phòng ===== -->
+  <section id="screen-lobby" class="screen">
+    <div class="card wide-card">
+      <div class="row between">
+        <h2 data-i18n="lobby"></h2>
+        <span class="muted"><span data-i18n="hello"></span> <b id="lbl-me"></b></span>
+      </div>
+      <div class="row gap">
+        <button id="btn-create" class="btn primary" data-i18n="create_room"></button>
+        <input id="inp-code" class="code-input" maxlength="4" data-i18n-ph="room_code">
+        <button id="btn-join" class="btn" data-i18n="join"></button>
+        <button id="btn-refresh" class="btn ghost" data-i18n="refresh"></button>
+      </div>
+      <h3 data-i18n="open_rooms"></h3>
+      <ul id="room-list" class="room-list"></ul>
+    </div>
+  </section>
+
+  <!-- ===== Màn 3: phòng chờ (chọn vị trí + sẵn sàng + chat) ===== -->
+  <section id="screen-room" class="screen">
+    <div class="room-layout">
+      <div class="card">
+        <div class="row between">
+          <h2><span data-i18n="room"></span> <span id="lbl-room-code" class="room-code"></span></h2>
+          <button id="btn-leave" class="btn ghost" data-i18n="leave"></button>
+        </div>
+        <p class="muted" data-i18n="room_hint"></p>
+        <div class="teams">
+          <div class="team team-blue">
+            <h3 data-i18n="team_blue"></h3>
+            <div class="slot" data-slot="blue_cmd"></div>
+            <div class="slot" data-slot="blue_hero"></div>
+          </div>
+          <div class="vs">VS</div>
+          <div class="team team-red">
+            <h3 data-i18n="team_red"></h3>
+            <div class="slot" data-slot="red_cmd"></div>
+            <div class="slot" data-slot="red_hero"></div>
+          </div>
+        </div>
+        <div class="row center gap">
+          <button id="btn-ready" class="btn big primary" data-i18n="ready"></button>
+        </div>
+        <p id="start-status" class="start-status"></p>
+      </div>
+      <div class="card chat-card" id="room-chat-host"></div>
+    </div>
+  </section>
+
+  <!-- ===== Màn 4: trận đấu ===== -->
+  <section id="screen-game" class="screen">
+    <div class="game-layout">
+      <div id="game-wrap">
+        <canvas id="game-canvas"></canvas>
+        <div id="hud-top">
+          <div class="hud-towers enemy"><span data-i18n="enemy"></span> <b id="hud-enemy-towers">3</b>🏰</div>
+          <div id="hud-timer">15:00</div>
+          <div class="hud-towers mine"><span data-i18n="you"></span> <b id="hud-my-towers">3</b>🏰</div>
+        </div>
+        <div id="hud-role"></div>
+        <div id="hud-bottom">
+          <div id="elixir-bar"><div id="elixir-fill"></div><span id="elixir-text">5</span></div>
+          <div id="card-hand"></div>
+        </div>
+        <div id="banner"></div>
+      </div>
+      <div class="card chat-card" id="game-chat-host"></div>
+    </div>
+  </section>
+
+  <!-- ===== Bảng kết quả ===== -->
+  <div id="result-overlay" class="overlay hidden">
+    <div class="card center-card">
+      <h1 id="result-title"></h1>
+      <p id="result-detail"></p>
+      <button id="btn-result-ok" class="btn big primary" data-i18n="back_to_room"></button>
+    </div>
+  </div>
+
+  <!-- ===== Cài đặt ===== -->
+  <div id="settings-overlay" class="overlay hidden">
+    <div class="card center-card">
+      <h2 data-i18n="settings"></h2>
+      <label class="field">
+        <span data-i18n="language"></span>
+        <select id="sel-lang">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label class="field">
+        <span data-i18n="your_name"></span>
+        <input id="inp-name-settings" maxlength="16">
+      </label>
+      <button id="btn-settings-close" class="btn primary" data-i18n="close"></button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- Thứ tự load quan trọng: config → i18n → net → các module → main -->
+  <script src="/shared/config.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/lobby.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

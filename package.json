@@ -1,0 +1,14 @@
+{
+  "name": "river-clash",
+  "version": "0.1.0",
+  "description": "Real-time PvP tower game (2-4 players) - HTML client + Node server, no dependencies",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
