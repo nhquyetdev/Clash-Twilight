@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>River Clash</title>
+  <title>Clash: Twilight</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <!-- ===== Thanh trên cùng: tên game + kết nối + ngôn ngữ ===== -->
   <header id="topbar">
-    <div class="brand"><span class="logo">⚔</span> <span id="game-title">River Clash</span></div>
+    <div class="brand"><span class="logo">🌙</span> <span id="game-title">Clash: Twilight</span></div>
     <div class="top-right">
       <span id="conn-status" class="conn off" data-i18n="conn_off"></span>
       <button id="btn-settings" class="btn small ghost" data-i18n-title="settings">⚙</button>
@@ -19,7 +19,7 @@
   <!-- ===== Màn 1: nhập tên ===== -->
   <section id="screen-name" class="screen active">
     <div class="card center-card">
-      <h1 class="title-big">River Clash</h1>
+      <h1 class="title-big">Clash<span class="title-colon">:</span> <span class="title-twilight">Twilight</span></h1>
       <p class="subtitle" data-i18n="tagline"></p>
       <label class="field">
         <span data-i18n="your_name"></span>
@@ -89,10 +89,14 @@
           <div class="hud-towers mine"><span data-i18n="you"></span> <b id="hud-my-towers">3</b>🏰</div>
         </div>
         <div id="hud-role"></div>
-        <div id="hud-bottom">
-          <div id="elixir-bar"><div id="elixir-fill"></div><span id="elixir-text">5</span></div>
+        <div id="hud-hint"></div>
+        <!-- Người thả quân: elixir + tay bài (js/cards-ui.js) -->
+        <div id="hud-cmd" class="hud-panel">
           <div id="card-hand"></div>
+          <div id="elixir-bar"><div id="elixir-fill"></div><div id="elixir-ticks"></div><span id="elixir-text">0</span></div>
         </div>
+        <!-- Người điều khiển hero: thanh skill (js/hero-ui.js) -->
+        <div id="hud-hero" class="hud-panel"></div>
         <div id="banner"></div>
       </div>
       <div class="card chat-card" id="game-chat-host"></div>
@@ -131,12 +135,17 @@
 
   <!-- Thứ tự load quan trọng: config → i18n → net → các module → main -->
   <script src="/shared/config.js"></script>
+  <script src="/shared/heroes.js"></script>
+  <script src="/shared/cards.js"></script>
   <script src="js/i18n.js"></script>
   <script src="js/net.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/lobby.js"></script>
   <script src="js/map.js"></script>
   <script src="js/sprites.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/cards-ui.js"></script>
+  <script src="js/hero-ui.js"></script>
   <script src="js/game.js"></script>
   <script src="js/main.js"></script>
 </body>

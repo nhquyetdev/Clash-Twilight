@@ -29,6 +29,19 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, players: hub.players.size, rooms: hub.rooms.size }));
   }
+  // Danh sách ảnh có sẵn trong public/img → client chỉ tải ảnh tồn tại (đỡ lỗi 404)
+  if (url === '/api/images') {
+    const out = [];
+    const walk = (dir, rel) => {
+      for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (f.isDirectory()) walk(path.join(dir, f.name), rel + f.name + '/');
+        else if (/\.(png|webp|jpe?g|gif)$/i.test(f.name)) out.push(rel + f.name);
+      }
+    };
+    try { walk(path.join(PUBLIC, 'img'), 'img/'); } catch (e) {}
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    return res.end(JSON.stringify(out));
+  }
   let base = PUBLIC;
   if (url.startsWith('/shared/')) { base = SHARED; url = url.slice('/shared'.length); }
   if (url.endsWith('/')) url += 'index.html';
@@ -46,4 +59,4 @@ const server = http.createServer((req, res) => {
 
 attachWebSocket(server, (ws) => hub.onConnection(ws));
 
-server.listen(PORT, () => console.log(`River Clash server: http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Clash: Twilight server: http://localhost:${PORT}`));

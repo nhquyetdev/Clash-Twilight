@@ -4,6 +4,7 @@
 // ============================================================
 const crypto = require('crypto');
 const C = require('../shared/config');
+const H = require('../shared/heroes');
 const { Match } = require('./game');
 
 const rid = (n = 8) => crypto.randomBytes(n).toString('hex');
@@ -87,6 +88,7 @@ class Hub {
       case 'room_leave': return this.leaveRoom(p, true);
       case 'slot_pick': return this.pickSlot(p, m.slot);
       case 'ready': return this.setReady(p, !!m.value);
+      case 'hero_pick': return this.pickHero(p, m.hero);
       case 'chat': return this.chat(p, m.scope === 'team' ? 'team' : 'all', m.text);
       case 'set_name': p.name = cleanName(m.name); return this.refreshRoomOf(p);
       case 'input': {
@@ -125,7 +127,7 @@ class Hub {
     const order = ['blue_cmd', 'red_cmd', 'blue_hero', 'red_hero'];
     const taken = new Set([...room.members.values()].map((m) => m.slot));
     const slot = order.find((s) => !taken.has(s)) || null;
-    room.members.set(p.id, { slot, ready: false });
+    room.members.set(p.id, { slot, ready: false, hero: null });
     p.room = code;
     this.systemChat(room, 'sys_joined', { name: p.name });
     this.broadcastRoom(room);
@@ -159,6 +161,15 @@ class Hub {
     const me = room.members.get(p.id);
     me.slot = slot; me.ready = false;
     this.cancelCountdown(room);
+    this.broadcastRoom(room);
+  }
+
+  pickHero(p, hero) {
+    const room = p.room && this.rooms.get(p.room);
+    if (!room || room.status === 'playing') return;
+    const me = room.members.get(p.id);
+    if (C.roleOfSlot(me.slot) !== 'hero') return;
+    me.hero = H.list.includes(hero) ? hero : null; // null = ngẫu nhiên
     this.broadcastRoom(room);
   }
 
@@ -201,11 +212,14 @@ class Hub {
 
   startMatch(room) {
     room.status = 'playing';
-    const slots = {};
-    for (const [id, m] of room.members) slots[m.slot] = id;
+    const slots = {}, heroTypes = {};
+    for (const [id, m] of room.members) {
+      slots[m.slot] = id;
+      if (C.roleOfSlot(m.slot) === 'hero') heroTypes[C.teamOfSlot(m.slot)] = m.hero;
+    }
     room.match = new Match({
-      slots,
-      onSnapshot: (snap) => this.broadcast(room, { t: 'snap', ...snap }),
+      slots, heroTypes,
+      onSnapshot: (snap) => this.sendSnapshot(room, snap),
       onEvent: (ev) => this.broadcast(room, { t: 'ev', ...ev }),
       onEnd: (result) => this.endMatch(room, result),
     });
@@ -225,6 +239,17 @@ class Hub {
     for (const m of room.members.values()) m.ready = false;
     this.broadcastRoom(room);
     this.broadcastRoomList();
+  }
+
+  // Snapshot chung + phần riêng (tay bài) cho từng người
+  sendSnapshot(room, snap) {
+    const base = JSON.stringify({ t: 'snap', ...snap });
+    for (const [id, m] of room.members) {
+      const p = this.players.get(id);
+      if (!p || !p.connected || !room.match) continue;
+      const priv = room.match.privateFor(m.slot);
+      p.ws.send(priv ? base.slice(0, -1) + ',"me":' + JSON.stringify(priv) + '}' : base);
+    }
   }
 
   slotOf(room, id) { const m = room.members.get(id); return m ? m.slot : null; }
@@ -270,7 +295,7 @@ class Hub {
       canStart: this.canStart(room),
       members: [...room.members].map(([id, m]) => {
         const p = this.players.get(id);
-        return { id, name: p ? p.name : '?', slot: m.slot, ready: m.ready, connected: !!(p && p.connected) };
+        return { id, name: p ? p.name : '?', slot: m.slot, ready: m.ready, hero: m.hero, connected: !!(p && p.connected) };
       }),
     };
   }

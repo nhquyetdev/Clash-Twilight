@@ -1,65 +1,77 @@
 // ============================================================
-// server/game.js — Mô phỏng trận đấu (server quyết định mọi thứ)
-// Client chỉ gửi INPUT, server tính toán và gửi SNAPSHOT.
-// Hiện có: nhà (bắn), hero (người hoặc AI), elixir, giờ, thắng/thua.
-// Lệnh sau: thêm units/cards vào this.units + xử lý input 'deploy'.
+// server/game.js — Trận đấu (server quyết định mọi thứ)
+// Client chỉ gửi INPUT, server mô phỏng và gửi SNAPSHOT.
+//   - towers / heroes / units đều nằm trong this.ents
+//   - hero logic: server/heroes.js | lính: server/units.js | hàm chung: server/combat.js
 // ============================================================
 const C = require('../shared/config');
+const H = require('../shared/heroes');
+const { UNITS, CARDS, DECK, canDeployAt } = require('../shared/cards');
+const K = require('./combat');
+const Heroes = require('./heroes');
+const Units = require('./units');
 
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const r1 = (v) => Math.round(v * 100) / 100;
-const radiusOf = (e) => (e.uid ? C.TOWER_STATS[e.kind].radius : e.radius || 0.5);
+const r2 = (v) => Math.round(v * 100) / 100;
+
+function shuffle(a) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
 
 class Match {
-  constructor({ slots, onSnapshot, onEvent, onEnd }) {
-    this.slots = slots; // { blue_cmd: playerId, blue_hero: playerId|undefined, ... }
+  // slots: { blue_cmd: playerId, blue_hero?: playerId, ... }  heroTypes: { blue: 'alpha'|null, red: ... }
+  constructor({ slots, heroTypes = {}, onSnapshot, onEvent, onEnd }) {
+    this.slots = slots;
     this.onSnapshot = onSnapshot;
     this.onEvent = onEvent;
     this.onEnd = onEnd;
     this.time = 0;
     this.running = false;
-    this.nextEntityId = 1;
+    this.nextId = 1;
+    this.ents = [];
+    this.zones = [];
+    this.fastPace = false;
 
     this.towers = [...C.towerLayout('blue'), ...C.towerLayout('red')].map((t) => {
       const s = C.TOWER_STATS[t.kind];
-      return { ...t, hp: s.hp, maxHp: s.hp, cdLeft: 0, active: t.kind !== 'king' };
+      const e = {
+        id: t.uid, kind: 'tower', tkind: t.kind, team: t.team, x: t.x, y: t.y,
+        hp: s.hp, maxHp: s.hp, def: 0, radius: s.radius, air: false, isBuilding: true,
+        atk: s.dmg, range: s.range, cd: s.cd, atkCd: 0, hitsAir: true, active: t.kind !== 'king',
+        st: K.newStatus(), projectile: 'arrow',
+      };
+      this.ents.push(e);
+      return e;
     });
 
-    this.teams = {
-      blue: { elixir: C.ELIXIR_START },
-      red: { elixir: C.ELIXIR_START },
-    };
+    this.teams = {};
+    for (const team of ['blue', 'red']) {
+      const deck = shuffle(DECK);
+      this.teams[team] = { elixir: C.ELIXIR_START, hand: deck.slice(0, C.HAND_SIZE), queue: deck.slice(C.HAND_SIZE) };
+    }
 
-    this.heroes = {
-      blue: this.makeHero('blue'),
-      red: this.makeHero('red'),
-    };
-
-    this.units = []; // dành cho quân lính (lệnh sau)
-  }
-
-  makeHero(team) {
-    const spawn = this.spawnPoint(team);
-    const st = C.heroStats(1);
-    return {
-      id: 'hero_' + team, team, level: 1,
-      x: spawn.x, y: spawn.y, hp: st.maxHp, maxHp: st.maxHp,
-      alive: true, respawnIn: 0, cdLeft: 0,
-      target: null,          // điểm đến do người chơi click
-      ai: !this.slots[team + '_hero'],
-      facing: team === 'blue' ? -1 : 1,
-      moving: false,
-    };
+    this.heroes = {};
+    for (const team of ['blue', 'red']) {
+      let type = heroTypes[team];
+      if (!H.list.includes(type)) type = H.list[Math.floor(Math.random() * H.list.length)]; // AI / chưa chọn → random
+      const h = Heroes.createHero(this, team, type, !slots[team + '_hero']);
+      if (h.ai) Heroes.autoUpgrade(h);
+      this.heroes[team] = h;
+    }
   }
 
   spawnPoint(team) {
     const k = C.towerLayout(team).find((t) => t.kind === 'king');
-    return { x: k.x, y: k.y + (team === 'blue' ? -2.2 : 2.2) };
+    return { x: k.x, y: k.y + (team === 'blue' ? -2.3 : 2.3) };
   }
+  byId(id) { return this.ents.find((e) => e.id === id); }
+  event(ev) { this.onEvent(ev); }
 
   initInfo() {
     return {
       matchTime: C.MATCH_TIME,
+      heroes: { blue: this.heroes.blue.type, red: this.heroes.red.type },
       heroAI: { blue: this.heroes.blue.ai, red: this.heroes.red.ai },
       slots: this.slots,
     };
@@ -73,214 +85,185 @@ class Match {
     let tick = 0;
     this.loop = setInterval(() => {
       if (!this.running) return;
-      this.update(dt);
-      if (++tick % snapEvery === 0) this.onSnapshot(this.snapshot());
+      try { this.update(dt); } catch (err) { console.error('update error', err); }
+      if (this.running && ++tick % snapEvery === 0) this.onSnapshot(this.snapshot());
     }, 1000 / C.TICK_RATE);
   }
-
   stop() { this.running = false; clearInterval(this.loop); }
 
   update(dt) {
     this.time += dt;
+    const t = this.time;
 
-    // Elixir
-    for (const tm of Object.values(this.teams))
-      tm.elixir = Math.min(C.ELIXIR_MAX, tm.elixir + C.ELIXIR_PER_SEC * dt);
+    // Tăng tốc sau 6 phút
+    if (!this.fastPace && t >= C.FAST_PACE_AT) { this.fastPace = true; this.event({ e: 'fast_pace' }); }
+    const rate = C.ELIXIR_PER_SEC * (this.fastPace ? C.FAST_ELIXIR_MULT : 1);
+    for (const tm of Object.values(this.teams)) tm.elixir = Math.min(C.ELIXIR_MAX, tm.elixir + rate * dt);
 
-    // Hero level theo thời gian
-    const lv = Math.min(C.HERO_MAX_LEVEL, 1 + Math.floor(this.time / C.HERO_LEVEL_EVERY));
+    // Level hero theo thời gian
+    const lv = Math.min(C.HERO_MAX_LEVEL, 1 + Math.floor(t / C.HERO_LEVEL_EVERY));
     for (const h of Object.values(this.heroes)) {
-      if (h.level !== lv) {
-        const oldMax = h.maxHp;
-        h.level = lv;
-        h.maxHp = C.heroStats(lv).maxHp;
-        if (h.alive) h.hp += h.maxHp - oldMax;
-        this.onEvent({ e: 'levelup', team: h.team, level: lv });
+      if (h.lv !== lv) {
+        Heroes.setLevel(this, h, lv);
+        this.event({ e: 'levelup', team: h.team, level: lv, ult: H.ULT_LEVELS.includes(lv) });
       }
-      this.updateHero(h, dt);
+      Heroes.updateHero(this, h, dt);
     }
 
-    // Nhà bắn
-    for (const t of this.towers) this.updateTower(t, dt);
+    for (const e of this.ents) if (e.kind === 'unit' && K.alive(e)) Units.updateUnit(this, e, dt);
+    for (const tw of this.towers) this.updateTower(tw, dt);
+    this.updateZones(dt);
+    Units.separate(this);
 
+    // dọn lính chết
+    this.ents = this.ents.filter((e) => e.kind !== 'unit' || !e.dead);
     this.checkEnd();
   }
 
-  // ---------------- Hero ----------------
-  updateHero(h, dt) {
-    if (!h.alive) {
-      h.respawnIn -= dt;
-      if (h.respawnIn <= 0) {
-        const sp = this.spawnPoint(h.team);
-        Object.assign(h, { alive: true, x: sp.x, y: sp.y, hp: h.maxHp, target: null, cdLeft: 0 });
-        this.onEvent({ e: 'respawn', team: h.team });
+  // ---------------- Tower ----------------
+  updateTower(tw, dt) {
+    if (!K.alive(tw) || !tw.active || K.disabled(tw, this.time)) return;
+    tw.atkCd = Math.max(0, tw.atkCd - dt);
+    if (tw.atkCd > 0) return;
+    if (!(tw.target && K.canHit(tw, tw.target) && K.edgeDist(tw, tw.target) <= tw.range))
+      tw.target = K.nearest(this, tw, tw.range, (e) => K.canHit(tw, e) && e.kind !== 'tower');
+    if (!tw.target) return;
+    tw.atkCd = tw.cd;
+    this.attack(tw, tw.target);
+  }
+
+  // ---------------- Đòn đánh thường ----------------
+  attack(att, tgt) {
+    this.event({ e: 'hit', from: att.id, to: tgt.id, p: att.projectile || 'melee' });
+    if (att.splash) {
+      for (const e of K.enemiesInRadius(this, att.team, tgt.x, tgt.y, att.splash)) {
+        if (e === tgt || K.canHit(att, e)) this.damage(e, att.atk, att);
       }
+    } else this.damage(tgt, att.atk, att);
+  }
+
+  // amount = sát thương gốc (chưa trừ thủ)
+  damage(tgt, amount, src, opts = {}) {
+    if (!K.alive(tgt)) return 0;
+    let dmg = K.reduce(amount, (tgt.def || 0) * (1 - ((src && src.pen) || 0)));
+    if (tgt.kind === 'tower' && opts.towerMult != null) dmg *= opts.towerMult;
+    if (K.shielded(tgt, this.time)) {
+      const ab = Math.min(tgt.st.shieldHp, dmg);
+      tgt.st.shieldHp -= ab; dmg -= ab;
+    }
+    tgt.hp -= dmg;
+    if (src && src.team !== tgt.team) { tgt.lastAttacker = src; tgt.lastHitAt = this.time; }
+    if (tgt.kind === 'tower' && tgt.tkind === 'king') tgt.active = true;
+    if (tgt.hp <= 0) this.kill(tgt, src);
+    return dmg;
+  }
+
+  kill(e, src) {
+    if (e.dead) return;
+    e.hp = 0;
+    if (e.kind === 'tower') {
+      e.dead = true;
+      this.event({ e: 'tower_down', id: e.id, team: e.team });
+      for (const tw of this.towers) if (tw.team === e.team && tw.tkind === 'king') tw.active = true;
       return;
     }
-    const st = C.heroStats(h.level);
-    h.cdLeft = Math.max(0, h.cdLeft - dt);
-
-    // Hồi máu khi đứng gần nhà chính của mình
-    if (dist(h, this.spawnPoint(h.team)) < C.HERO_HOME_RADIUS)
-      h.hp = Math.min(h.maxHp, h.hp + h.maxHp * C.HERO_HOME_REGEN * dt);
-
-    let attackTarget = null;
-    let moveTo = null;
-
-    if (h.ai) {
-      ({ attackTarget, moveTo } = this.heroAI(h, st));
-    } else {
-      // Người điều khiển: tự đánh mục tiêu gần nhất trong tầm, đi theo điểm click
-      attackTarget = this.nearestEnemy(h, st.range + 0.3);
-      moveTo = h.target;
-      if (attackTarget && h.target && h.target.attack) moveTo = null;
-    }
-
-    if (attackTarget && dist(h, attackTarget) <= st.range + radiusOf(attackTarget)) {
-      h.moving = false;
-      if (h.cdLeft <= 0) {
-        h.cdLeft = st.cd;
-        this.damage(attackTarget, st.dmg, h);
-        this.onEvent({ e: 'hit', from: h.id, to: attackTarget.uid || attackTarget.id, kind: 'melee' });
-      }
+    if (e.kind === 'hero') {
+      e.dead = true; e.cmd = null;
+      e.respawnIn = C.HERO_RESPAWN_BASE + C.HERO_RESPAWN_PER_LV * e.lv;
+      this.event({ e: 'hero_down', team: e.team, respawnIn: e.respawnIn });
       return;
     }
-    if (attackTarget && h.ai) moveTo = { x: attackTarget.x, y: attackTarget.y };
-
-    if (moveTo) {
-      const arrived = this.moveAlongPath(h, moveTo, st.speed * dt);
-      h.moving = !arrived;
-      if (arrived && !h.ai) h.target = null;
-    } else h.moving = false;
-  }
-
-  heroAI(h, st) {
-    const enemyHero = this.heroes[C.enemyOf(h.team)];
-    const home = this.spawnPoint(h.team);
-    // Máu thấp → về nhà hồi máu, đầy lại mới đi tiếp
-    if (h.hp < h.maxHp * 0.3) h.retreating = true;
-    if (h.retreating && h.hp >= h.maxHp * 0.95) h.retreating = false;
-    if (h.retreating) return { attackTarget: null, moveTo: home };
-    // Hero địch ở gần → đánh
-    if (enemyHero.alive && dist(h, enemyHero) < 5) return { attackTarget: enemyHero, moveTo: null };
-    // Đủ level → đẩy nhà gần nhất
-    if (h.level >= C.HERO_AI_PUSH_LEVEL) {
-      const tower = this.nearestAliveTower(h, C.enemyOf(h.team));
-      if (tower) return { attackTarget: tower, moveTo: null };
+    e.dead = true;
+    const d = UNITS[e.type];
+    if (d.deathAoe) { // Bomb nổ
+      for (const v of K.enemiesInRadius(this, e.team, e.x, e.y, d.deathAoe.radius, { noAir: true, includeInvisible: true }))
+        this.damage(v, d.deathAoe.dmg, e, { towerMult: d.deathAoe.towerMult });
+      this.event({ e: 'boom', x: r2(e.x), y: r2(e.y), r: d.deathAoe.radius });
     }
-    // Còn lại: giữ cầu phía hero địch đang đứng
-    const bridge = C.BRIDGES.reduce((a, b) => (Math.abs(b.x - enemyHero.x) < Math.abs(a.x - enemyHero.x) ? b : a));
-    const guardY = h.team === 'blue' ? C.RIVER_Y1 + 2.5 : C.RIVER_Y0 - 2.5;
-    return { attackTarget: null, moveTo: { x: bridge.x, y: guardY } };
+    this.event({ e: 'unit_down', id: e.id });
   }
 
-  // Đi tới đích; nếu phải qua sông thì đi qua cây cầu gần nhất
-  moveAlongPath(e, dest, step) {
-    let wp = dest;
-    const sideE = C.sideOf(e.y), sideD = C.sideOf(dest.y);
-    if (sideE !== sideD || (sideE === 'river' && !C.onBridge(e.x))) {
-      const bridge = C.BRIDGES.reduce((a, b) =>
-        Math.abs(b.x - e.x) + Math.abs(b.x - dest.x) < Math.abs(a.x - e.x) + Math.abs(a.x - dest.x) ? b : a);
-      if (!C.onBridge(e.x) || Math.abs(e.x - bridge.x) > 0.3) {
-        // Tới đầu cầu phía mình trước
-        const entryY = sideE === 'blue' ? C.RIVER_Y1 + 0.4 : sideE === 'red' ? C.RIVER_Y0 - 0.4 : e.y;
-        wp = { x: bridge.x, y: entryY };
-      } else {
-        wp = { x: bridge.x, y: sideD === 'blue' ? C.RIVER_Y1 + 0.5 : C.RIVER_Y0 - 0.5 };
+  // ---------------- Vùng (phép, skill) ----------------
+  updateZones(dt) {
+    const t = this.time;
+    for (const z of this.zones) {
+      if (z.kind === 'frost') {
+        for (const e of K.enemiesInRadius(this, z.team, z.x, z.y, z.r, { includeInvisible: true }))
+          K.applySlow(e, z.slow, 0.3, t);
+      } else if (z.kind === 'fire') {
+        while (z.pulsesLeft > 0 && t >= z.nextPulse) {
+          z.pulsesLeft--; z.nextPulse += z.interval;
+          for (const e of K.enemiesInRadius(this, z.team, z.x, z.y, z.r, { includeInvisible: true }))
+            this.damage(e, z.dmg, null, { towerMult: z.towerMult });
+          this.event({ e: 'pulse', x: z.x, y: z.y, r: z.r });
+        }
+        if (z.pulsesLeft <= 0) z.until = t;
+      } else if (z.kind === 'ember') {
+        for (const e of K.enemiesInRadius(this, z.team, z.x, z.y, z.r, { includeInvisible: true })) {
+          if (e.kind === 'tower') continue;
+          const tin = (z.inside[e.id] = (z.inside[e.id] || 0) + dt);
+          const dps = z.dps * (1 + z.ramp * tin) + e.maxHp * z.maxHpPct;
+          this.damage(e, dps * dt, z.src);
+        }
       }
     }
-    const d = dist(e, wp);
-    if (d <= step) {
-      e.x = wp.x; e.y = wp.y;
-      return wp === dest;
-    }
-    e.x += ((wp.x - e.x) / d) * step;
-    e.y += ((wp.y - e.y) / d) * step;
-    e.facing = wp.x < e.x ? -1 : 1;
-    e.x = Math.max(0.5, Math.min(C.MAP_W - 0.5, e.x));
-    e.y = Math.max(0.5, Math.min(C.MAP_H - 0.5, e.y));
-    return false;
+    this.zones = this.zones.filter((z) => t < z.until);
   }
 
-  // ---------------- Nhà ----------------
-  updateTower(t, dt) {
-    if (t.hp <= 0 || !t.active) return;
-    const st = C.TOWER_STATS[t.kind];
-    t.cdLeft = Math.max(0, t.cdLeft - dt);
-    if (t.cdLeft > 0) return;
-    const target = this.nearestEnemy(t, st.range, true);
-    if (!target) return;
-    t.cdLeft = st.cd;
-    this.damage(target, st.dmg, t);
-    this.onEvent({ e: 'hit', from: t.uid, to: target.uid || target.id, kind: 'arrow' });
-  }
-
-  nearestAliveTower(from, team) {
-    let best = null, bd = 1e9;
-    for (const t of this.towers) {
-      if (t.team !== team || t.hp <= 0) continue;
-      // Phải phá nhà phụ trước rồi mới đánh nhà chính (giống Clash Royale: được phép, nhưng AI ưu tiên nhà phụ)
-      const d = dist(from, t) + (t.kind === 'king' ? 6 : 0);
-      if (d < bd) { bd = d; best = t; }
-    }
-    return best;
-  }
-
-  // Mục tiêu địch gần nhất trong tầm (hero + units; nhà nếu không phải nhà)
-  nearestEnemy(from, range, isTower = false) {
-    const enemy = C.enemyOf(from.team);
-    let best = null, bd = range;
-    const consider = (e) => {
-      const d = dist(from, e) - radiusOf(e);
-      if (d <= bd) { bd = d; best = e; }
-    };
-    const h = this.heroes[enemy];
-    if (h.alive) consider(h);
-    for (const u of this.units) if (u.team === enemy && u.hp > 0) consider(u);
-    if (!isTower) for (const t of this.towers) if (t.team === enemy && t.hp > 0)
-      consider(t);
-    return best;
-  }
-
-  damage(target, amount, source) {
-    target.hp -= amount;
-    if (target.uid) { // là nhà
-      if (target.kind === 'king') target.active = true;
-      if (target.hp <= 0) {
-        target.hp = 0;
-        this.onEvent({ e: 'tower_down', uid: target.uid, team: target.team });
-        // Mất nhà phụ → nhà chính thức dậy
-        const king = this.towers.find((t) => t.team === target.team && t.kind === 'king');
-        king.active = true;
-      }
-      return;
-    }
-    if (target.id && target.id.startsWith('hero_') && target.hp <= 0) {
-      target.hp = 0; target.alive = false;
-      target.respawnIn = C.HERO_RESPAWN_BASE + C.HERO_RESPAWN_PER_LV * target.level;
-      this.onEvent({ e: 'hero_down', team: target.team, respawnIn: target.respawnIn });
-    }
-  }
-
-  // ---------------- Input từ người chơi ----------------
+  // ---------------- Input ----------------
   input(slot, m) {
     if (!slot) return;
     const team = C.teamOfSlot(slot), role = C.roleOfSlot(slot);
-    if (m.kind === 'hero_move' && role === 'hero') {
-      const h = this.heroes[team];
-      const x = Number(m.x), y = Number(m.y);
-      if (!isFinite(x) || !isFinite(y)) return;
-      h.target = { x: Math.max(0.5, Math.min(C.MAP_W - 0.5, x)), y: Math.max(0.5, Math.min(C.MAP_H - 0.5, y)) };
+    if (role === 'hero' && String(m.kind).startsWith('hero_')) return Heroes.handleInput(this, this.heroes[team], m);
+    if (role === 'cmd' && m.kind === 'deploy') return this.deploy(team, m);
+  }
+
+  enemyPrincessDown(team) {
+    const en = C.enemyOf(team);
+    const down = (id) => !K.alive(this.byId(en + '_' + id));
+    // tower 'right' của địch nằm bên TRÁI theo góc nhìn đội mình (map lật 180°)
+    return { left: down('right'), right: down('left') };
+  }
+
+  deploy(team, m) {
+    const tm = this.teams[team];
+    const card = CARDS[m.card];
+    const x = +m.x, y = +m.y;
+    if (!card || !tm.hand.includes(m.card) || !isFinite(x) || !isFinite(y)) return;
+    if (tm.elixir < card.cost) return this.event({ e: 'deny', team, reason: 'elixir' });
+    if (!canDeployAt(C, team, card, x, y, this.enemyPrincessDown(team))) return this.event({ e: 'deny', team, reason: 'zone' });
+
+    tm.elixir -= card.cost;
+    const i = tm.hand.indexOf(m.card);
+    tm.queue.push(m.card);
+    tm.hand[i] = tm.queue.shift();
+
+    if (card.type === 'spell') {
+      if (m.card === 'frost_field')
+        this.zones.push({ kind: 'frost', team, x, y, r: card.radius, slow: card.slow, until: this.time + card.dur });
+      else if (m.card === 'fire_rain')
+        this.zones.push({ kind: 'fire', team, x, y, r: card.radius, dmg: card.dmg, towerMult: card.towerMult,
+          pulsesLeft: card.pulses, interval: card.interval, nextPulse: this.time + 0.3, until: this.time + 5 });
+    } else {
+      for (const [type, n] of card.spawn) {
+        for (let k = 0; k < n; k++) {
+          const a = (k / Math.max(1, n)) * Math.PI * 2, rr = n > 1 ? 0.45 + 0.15 * (k % 2) : 0;
+          let ux = x + Math.cos(a) * rr, uy = y + Math.sin(a) * rr;
+          if (!UNITS[type].air && !K.walkable(ux, uy)) { ux = x; uy = y; }
+          Units.createUnit(this, type, team, ux, uy);
+        }
+      }
     }
-    // TODO (lệnh sau): m.kind === 'deploy' && role === 'cmd' → trừ elixir, thêm unit
+    this.event({ e: 'deploy', team, card: m.card, x: r2(x), y: r2(y) });
   }
 
   playerLeft(playerId) {
     for (const [slot, id] of Object.entries(this.slots)) {
       if (id !== playerId) continue;
       if (C.roleOfSlot(slot) === 'hero') {
-        this.heroes[C.teamOfSlot(slot)].ai = true; // hero chuyển sang AI
-        this.onEvent({ e: 'hero_ai', team: C.teamOfSlot(slot) });
+        const h = this.heroes[C.teamOfSlot(slot)];
+        h.ai = true; Heroes.autoUpgrade(h);
+        this.event({ e: 'hero_ai', team: h.team });
       }
       delete this.slots[slot];
     }
@@ -291,8 +274,8 @@ class Match {
     const ts = this.towers.filter((t) => t.team === team);
     return {
       alive: ts.filter((t) => t.hp > 0).length,
-      hpPct: ts.reduce((s, t) => s + t.hp / t.maxHp, 0) / ts.length,
-      kingDown: ts.some((t) => t.kind === 'king' && t.hp <= 0),
+      hpPct: ts.reduce((s, t) => s + Math.max(0, t.hp) / t.maxHp, 0) / ts.length,
+      kingDown: ts.some((t) => t.tkind === 'king' && t.hp <= 0),
     };
   }
 
@@ -314,19 +297,44 @@ class Match {
     this.onEnd({ winner, reason, blue: b, red: r, time: Math.round(this.time) });
   }
 
-  // ---------------- Snapshot gửi client ----------------
+  // ---------------- Snapshot ----------------
+  // flags: 1 choáng | 2 chậm | 4 tàng hình | 8 đang xuất hiện | 16 hoảng sợ | 32 khiên | 64 tower bị vô hiệu
+  flags(e) {
+    const t = this.time;
+    return (K.stunned(e, t) ? 1 : 0) | (t < e.st.slowUntil ? 2 : 0) | (e.invisible ? 4 : 0) | (e.deploying ? 8 : 0)
+      | (K.feared(e, t) ? 16 : 0) | (K.shielded(e, t) ? 32 : 0) | (K.disabled(e, t) ? 64 : 0);
+  }
+
   snapshot() {
+    const t = this.time;
     const hero = (h) => ({
-      x: r1(h.x), y: r1(h.y), hp: Math.ceil(h.hp), maxHp: h.maxHp, lv: h.level,
-      alive: h.alive, rs: h.alive ? 0 : Math.ceil(h.respawnIn), ai: h.ai, mv: h.moving, f: h.facing,
+      type: h.type, x: r2(h.x), y: r2(h.y), hp: Math.ceil(h.hp), maxHp: h.maxHp, lv: h.lv,
+      atk: Math.round(h.atk), def: h.def, as: r2(h.as),
+      alive: !h.dead, rs: h.dead ? Math.ceil(h.respawnIn) : 0, ai: h.ai, mv: h.moving, f: h.facing,
+      sk: h.sk, pts: Heroes.pointsLeft(h),
+      cd: { s1: r2(h.cds.s1), s2: r2(h.cds.s2), ult: r2(h.cds.ult) },
+      giant: t < h.giantUntil ? r2(h.giantUntil - t) : 0, haste: t < h.hasteUntil ? 1 : 0,
+      mark: h.mark ? { id: h.mark.target, left: r2(h.mark.until - t) } : null,
+      fl: this.flags(h), sh: K.shielded(h, t) ? Math.ceil(h.st.shieldHp) : 0,
+      tg: h.cmd && h.cmd.type === 'attack' && h.cmd.target ? h.cmd.target.id : null,
+      cast: h.cmd && h.cmd.type === 'cast' ? h.cmd.slot : null,
     });
     return {
-      time: r1(this.time),
-      towers: this.towers.map((t) => [t.uid, Math.ceil(t.hp), t.active ? 1 : 0]),
+      time: r2(t), fast: this.fastPace,
+      towers: this.towers.map((tw) => [tw.id, Math.ceil(Math.max(0, tw.hp)), tw.active ? 1 : 0, this.flags(tw)]),
       heroes: { blue: hero(this.heroes.blue), red: hero(this.heroes.red) },
-      elixir: { blue: r1(this.teams.blue.elixir), red: r1(this.teams.red.elixir) },
-      units: this.units.map((u) => [u.id, u.type, u.team, r1(u.x), r1(u.y), Math.ceil(u.hp)]),
+      elixir: { blue: r2(this.teams.blue.elixir), red: r2(this.teams.red.elixir) },
+      units: this.ents.filter((e) => e.kind === 'unit').map((u) =>
+        [u.id, u.type, u.team, r2(u.x), r2(u.y), Math.ceil(u.hp), u.maxHp, this.flags(u), u.facing]),
+      zones: this.zones.map((z) => [z.kind, z.team, r2(z.x), r2(z.y), z.r, r2(z.until - t)]),
     };
+  }
+
+  // Thông tin riêng cho từng người (tay bài chỉ gửi cho người thả quân của đội đó)
+  privateFor(slot) {
+    if (C.roleOfSlot(slot) !== 'cmd') return null;
+    const team = C.teamOfSlot(slot), tm = this.teams[team];
+    return { hand: tm.hand, next: tm.queue[0], pocket: this.enemyPrincessDown(team) };
   }
 }
 

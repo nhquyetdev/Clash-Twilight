@@ -9,8 +9,8 @@
   const MAP_H = 32;
 
   const C = {
-    GAME_NAME: 'River Clash', // tên tạm — đổi tuỳ ý
-    VERSION: '0.1.0',
+    GAME_NAME: 'Clash: Twilight',
+    VERSION: '0.2.0',
 
     // ---------- Mạng ----------
     TICK_RATE: 20,          // server mô phỏng 20 lần/giây
@@ -42,24 +42,34 @@
       { id: 'right', kind: 'princess', x: 14.5, y: 25.5 },
     ],
     TOWER_STATS: {
-      king:     { hp: 4000, dmg: 80, range: 7.0, cd: 1.0, radius: 1.6 },
-      princess: { hp: 2500, dmg: 60, range: 7.5, cd: 0.8, radius: 1.1 },
+      king:     { hp: 4500, dmg: 85, range: 7.0, cd: 1.0, radius: 1.6 },
+      princess: { hp: 3000, dmg: 65, range: 7.5, cd: 0.8, radius: 1.1 },
     },
 
     // ---------- Elixir (người thả quân) ----------
-    ELIXIR_MAX: 10,
-    ELIXIR_START: 5,
+    ELIXIR_MAX: 20,
+    ELIXIR_START: 7,
     ELIXIR_PER_SEC: 1 / 2.8,
+    HAND_SIZE: 4,
+    DEPLOY_DELAY: 0.8,      // lính xuất hiện sau 0.8s mới hoạt động
 
-    // ---------- Hero ----------
+    // ---------- Tăng tốc sau 6 phút ----------
+    FAST_PACE_AT: 6 * 60,
+    FAST_ELIXIR_MULT: 2,    // elixir hồi x2
+
+    // ---------- Hero (chỉ số chi tiết ở shared/heroes.js) ----------
     HERO_MAX_LEVEL: 20,
     HERO_LEVEL_EVERY: 30,   // +1 level mỗi 30s → level 20 ở ~9.5 phút
-    HERO_BASE: { hp: 600, hpPerLv: 80, dmg: 40, dmgPerLv: 8, range: 1.3, cd: 0.9, speed: 2.4, radius: 0.5 },
     HERO_RESPAWN_BASE: 5,
     HERO_RESPAWN_PER_LV: 0.5,
-    HERO_AI_PUSH_LEVEL: 5,
-    HERO_HOME_RADIUS: 3,    // đứng gần nhà chính trong bán kính này thì hồi máu
-    HERO_HOME_REGEN: 0.08,  // hồi 8% máu tối đa mỗi giây  // AI bắt đầu đánh nhà từ level này
+    HERO_AI_PUSH_LEVEL: 5,  // AI bắt đầu đánh nhà từ level này
+    HERO_HOME_RADIUS: 3,    // đứng gần nhà chính thì hồi máu
+    HERO_HOME_REGEN: 0.08,  // 8% máu tối đa / giây
+    HERO_ACQUIRE: 7,        // bán kính tự tìm mục tiêu khi bấm nút đánh
+    HERO_RADIUS: 0.5,
+
+    // ---------- Lính ----------
+    UNIT_SIGHT: 5.5,        // lính thấy địch trong bán kính này thì lao vào
 
     // ---------- Chat ----------
     CHAT_MAX_LEN: 160,
@@ -84,14 +94,6 @@
   C.onBridge = (x) => C.BRIDGES.some((b) => Math.abs(x - b.x) <= b.w / 2);
   C.sideOf = (y) => (y >= C.RIVER_Y1 ? 'blue' : y <= C.RIVER_Y0 ? 'red' : 'river');
 
-  C.heroStats = (lv) => {
-    const b = C.HERO_BASE;
-    return {
-      maxHp: b.hp + b.hpPerLv * (lv - 1),
-      dmg: b.dmg + b.dmgPerLv * (lv - 1),
-      range: b.range, cd: b.cd, speed: b.speed, radius: b.radius,
-    };
-  };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = C;
   else root.GAME_CONFIG = C;

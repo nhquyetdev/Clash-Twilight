@@ -51,8 +51,9 @@ const Lobby = (() => {
       if (who) {
         nameEl.textContent = who.name + (who.id === myId ? ' ' + I18N.t('you_tag') : '') + (who.connected ? '' : ` (${I18N.t('offline')})`);
         stEl.textContent = who.ready ? '✔ ' + I18N.t('is_ready') : I18N.t('not_ready');
+        if (role === 'hero') el.appendChild(heroPicker(who, who.id === myId && state.status === 'lobby'));
       } else {
-        nameEl.textContent = role === 'hero' ? '🤖 ' + I18N.t('slot_ai') : I18N.t('slot_empty');
+        nameEl.textContent = role === 'hero' ? '🤖 ' + I18N.t('hero_ai_random') : I18N.t('slot_empty');
         if (state.status === 'lobby') {
           const b = document.createElement('button');
           b.className = 'btn small';
@@ -71,6 +72,32 @@ const Lobby = (() => {
     const hasCmds = ['blue_cmd', 'red_cmd'].every((s) => state.members.some((m) => m.slot === s));
     $('#start-status').textContent =
       countdown > 0 ? I18N.t('starting_in', { n: countdown }) : !hasCmds ? I18N.t('need_cmds') : I18N.t('wait_ready');
+  }
+
+  // Chọn tướng (chỉ người ở ô Hero). null = ngẫu nhiên
+  function heroPicker(who, editable) {
+    const wrap = document.createElement('div');
+    wrap.className = 'hero-pick';
+    const opts = [null, ...HEROES.list];
+    for (const id of opts) {
+      if (!editable && id !== who.hero) continue;
+      const b = document.createElement(editable ? 'button' : 'div');
+      b.className = 'hero-opt' + (who.hero === id ? ' sel' : '');
+      const d = id && HEROES[id];
+      b.innerHTML = `<span class="hi">${d ? d.icon : '🎲'}</span><span class="hn"></span>`;
+      b.querySelector('.hn').textContent = d ? d.name : I18N.t('hero_random');
+      if (d) b.title = I18N.pick(d.role) + ' — ' + I18N.pick(d.desc);
+      if (editable) b.onclick = () => Net.send('hero_pick', { hero: id });
+      wrap.appendChild(b);
+    }
+    if (editable && who.hero) {
+      const d = HEROES[who.hero], s = HEROES.statsAt(who.hero, 1);
+      const info = document.createElement('div');
+      info.className = 'hero-info';
+      info.textContent = `${I18N.pick(d.role)} • ❤ ${s.maxHp} ⚔ ${s.atk} 🛡 ${s.def} ⚡ ${s.as} — ${I18N.pick(d.desc)}`;
+      wrap.appendChild(info);
+    }
+    return wrap;
   }
 
   function setCountdown(n) { countdown = n; renderRoom(); }

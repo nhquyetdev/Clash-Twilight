@@ -19,7 +19,9 @@ const MapRenderer = (() => {
   let customImg = null;
   const img = new Image();
   img.onload = () => { customImg = img; cache = null; };
-  img.src = 'img/map/map.png';
+  fetch('/api/images').then((r) => r.json())
+    .then((list) => { if (list.includes('img/map/map.png')) img.src = 'img/map/map.png'; })
+    .catch(() => (img.src = 'img/map/map.png'));
 
   // RNG cố định → map giống nhau mỗi lần vẽ
   function rng(seed) { return () => ((seed = (seed * 16807) % 2147483647) / 2147483647); }
