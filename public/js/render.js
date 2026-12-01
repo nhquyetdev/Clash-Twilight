@@ -109,11 +109,11 @@ const Render = (() => {
   }
 
   // ---------- Vùng thả quân (tô đỏ chỗ không được thả) ----------
-  function deployOverlay(v, team, card, pocket) {
+  function deployOverlay(v, team, card, pocket, blockers) {
     const { g, T } = v;
     g.fillStyle = 'rgba(255,40,40,0.22)';
     for (let y = 0; y < C.MAP_H; y++) for (let x = 0; x < C.MAP_W; x++) {
-      if (canDeployAt(C, team, card, x + 0.5, y + 0.5, pocket)) continue;
+      if (canDeployAt(C, team, card, x + 0.5, y + 0.5, pocket, blockers)) continue;
       const p = v.toScreen(x + (v.flip ? 1 : 0), y + (v.flip ? 1 : 0));
       g.fillRect(p.x, p.y, T + 0.5, T + 0.5);
     }

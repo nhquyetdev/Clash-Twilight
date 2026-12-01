@@ -56,7 +56,7 @@ const HeroUI = (() => {
     last = h;
     const d = HEROES[type];
     root.querySelector('.hero-stats').innerHTML =
-      `<b>${d.icon} ${d.name}</b> <span class="lv">Lv ${h.lv}</span>` +
+      `<b>${Art.icon('hero_' + type, d.icon, 'tiny')} ${d.name}</b> <span class="lv">Lv ${h.lv}</span>` +
       ` <span title="${I18N.t('stat_hp')}">❤ ${h.hp}/${h.maxHp}</span>` +
       ` <span title="${I18N.t('stat_atk')}">⚔ ${h.atk}</span>` +
       ` <span title="${I18N.t('stat_def')}">🛡 ${h.def}</span>` +

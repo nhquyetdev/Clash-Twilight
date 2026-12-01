@@ -118,11 +118,22 @@
   }
   for (const id in UNITS) UNITS[id].id = id;
 
-  const DECK = Object.keys(CARDS); // tạm thời: mọi thẻ đều trong bộ bài
+  const ALL = Object.keys(CARDS);
+  // Bộ bài mặc định (8 thẻ) khi người chơi chưa tự chọn
+  const DEFAULT_DECK = ['swordman', 'golem', 'rangers', 'mage', 'crows', 'bomb', 'arrow_tower', 'fire_rain'];
+
+  // Kiểm tra bộ bài hợp lệ: đúng 8 thẻ, không trùng, đều tồn tại
+  function validDeck(d, size = 8) {
+    return Array.isArray(d) && d.length === size && new Set(d).size === size && d.every((id) => CARDS[id]);
+  }
 
   // Vùng được thả quân. Tính theo góc nhìn đội Xanh rồi lật cho đội Đỏ.
   // enemyPrincessDown = { left: bool, right: bool } (trái/phải theo góc nhìn đội đang thả)
-  function canDeployAt(C, team, card, x, y, enemyPrincessDown) {
+  // blockers: [{x,y,r}] — nhà còn sống + fountain (không thả lính đè lên)
+  function canDeployAt(C, team, card, x, y, enemyPrincessDown, blockers) {
+    if (card.type !== 'spell' && blockers) {
+      for (const b of blockers) if (Math.hypot(x - b.x, y - b.y) < b.r + 0.35) return false;
+    }
     if (team === 'red') { const m = C.mirror(x, y); x = m.x; y = m.y; }
     if (x < 0.5 || x > C.MAP_W - 0.5 || y < 0.5 || y > C.MAP_H - 0.5) return false;
     if (card.type === 'spell') {
@@ -139,7 +150,14 @@
     return false;
   }
 
-  const API = { UNITS, CARDS, DECK, canDeployAt };
+    // Danh sách chỗ bị chặn khi thả lính: nhà còn sống + 2 fountain
+  function deployBlockers(C, towers) {
+    const out = towers.filter((t) => t.hp > 0).map((t) => ({ x: t.x, y: t.y, r: C.TOWER_STATS[t.tkind || t.kind].radius }));
+    for (const team of ['blue', 'red']) { const f = C.fountainOf(team); out.push({ x: f.x, y: f.y, r: C.FOUNTAIN.radius }); }
+    return out;
+  }
+
+  const API = { UNITS, CARDS, ALL, deployBlockers, DEFAULT_DECK, validDeck, canDeployAt, DECK: ALL };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.CARDS_DATA = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -127,7 +127,11 @@ function separate(match) {
     if (!a.air) for (const tw of match.towers) {
       if (!K.alive(tw)) continue;
       const r = tw.radius + a.radius * 0.6, dx = a.x - tw.x, dy = a.y - tw.y, d = Math.hypot(dx, dy);
-      if (d < r && d > 1e-6) nudge(a, (dx / d) * (r - d), (dy / d) * (r - d));
+      if (d < r && d > 1e-6) {
+        // đẩy ra + trượt vòng quanh tower (để đi từ fountain vòng qua nhà chính không bị kẹt)
+        const nx = dx / d, ny = dy / d, side = Math.abs(dx) > 0.05 ? Math.sign(dx) : (a.team === 'blue' ? 1 : -1);
+        nudge(a, nx * (r - d) + side * Math.abs(ny) * 0.12, ny * (r - d));
+      }
     }
   }
 }

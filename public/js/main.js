@@ -1,16 +1,22 @@
 // ============================================================
 // js/main.js — Nối các màn hình với mạng
+// Luồng: nhập tên → MÀN CHÍNH (tab) → bấm Chơi → danh sách phòng → phòng chờ → trận → kết quả
 // ============================================================
 (() => {
   const $ = (s) => document.querySelector(s);
   let myId = null;
   let inMatch = false;
+  let inRoom = false;
+  let current = 'screen-name';
 
   // ---------- Màn hình ----------
   function show(id) {
+    current = id;
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
     if (id === 'screen-room') Chat.mount($('#room-chat-host'));
     if (id === 'screen-game') Chat.mount($('#game-chat-host'));
+    if (id === 'screen-home') Home.renderBattle();
+    $('#btn-leave-match').style.display = inMatch ? '' : 'none';
   }
 
   function toast(text) {
@@ -28,8 +34,14 @@
   $('#sel-lang').onchange = (e) => I18N.setLang(e.target.value);
   I18N.apply();
 
+  $('#inp-volume').value = Sfx.volume;
+  $('#vol-val').textContent = Sfx.volume + '%';
+  $('#inp-volume').oninput = (e) => { Sfx.setVolume(e.target.value); $('#vol-val').textContent = Sfx.volume + '%'; };
+  $('#inp-volume').onchange = () => Sfx.play('level');
+
   $('#btn-settings').onclick = () => {
     $('#inp-name-settings').value = localStorage.getItem('rc_name') || '';
+    $('#btn-leave-match').style.display = inMatch ? '' : 'none';
     $('#settings-overlay').classList.remove('hidden');
   };
   $('#btn-settings-close').onclick = () => {
@@ -38,8 +50,19 @@
       localStorage.setItem('rc_name', n);
       Net.send('set_name', { name: n });
       $('#lbl-me').textContent = n;
+      Home.setName(n);
     }
     $('#settings-overlay').classList.add('hidden');
+  };
+  // Rời trận giữa chừng (nếu cả đội rời → đội đó thua)
+  $('#btn-leave-match').onclick = () => {
+    if (!confirm(I18N.t('leave_match_confirm'))) return;
+    Net.send('room_leave');
+    inMatch = false; inRoom = false;
+    Game.stop();
+    $('#settings-overlay').classList.add('hidden');
+    Chat.clear();
+    show('screen-lobby');
   };
 
   // ---------- Trạng thái kết nối ----------
@@ -56,10 +79,15 @@
     const name = $('#inp-name').value.trim() || 'Player' + Math.floor(Math.random() * 1000);
     localStorage.setItem('rc_name', name);
     $('#lbl-me').textContent = name;
+    Home.setName(name);
     Net.connect(name);
   }
   $('#btn-play').onclick = play;
   $('#inp-name').addEventListener('keydown', (e) => e.key === 'Enter' && play());
+
+  // ---------- Màn chính ----------
+  $('#btn-home-play').onclick = () => { Sfx.play('click'); Net.send('room_list'); show('screen-lobby'); };
+  $('#btn-lobby-back').onclick = () => show('screen-home');
 
   // ---------- Sảnh ----------
   $('#btn-create').onclick = () => Net.send('room_create');
@@ -69,30 +97,30 @@
   };
   $('#inp-code').addEventListener('keydown', (e) => e.key === 'Enter' && $('#btn-join').click());
   $('#btn-refresh').onclick = () => Net.send('room_list');
-  $('#btn-leave').onclick = () => { Net.send('room_leave'); Chat.clear(); };
+  $('#btn-leave').onclick = () => { Net.send('room_leave'); inRoom = false; Chat.clear(); show('screen-lobby'); };
 
   // ---------- Tin nhắn từ server ----------
   Net.on('welcome', (m) => {
     myId = m.id;
     $('#lbl-me').textContent = m.name;
-    if (!Lobby.room && !inMatch) show('screen-lobby');
+    Home.setName(m.name);
+    Net.send('deck_set', { deck: Home.deck });
+    if (!inRoom && !inMatch && (current === 'screen-name')) show('screen-home');
   });
 
-  Net.on('room_list', (m) => {
-    Lobby.renderRoomList(m.rooms);
-    if (!inMatch) show('screen-lobby');
-  });
+  Net.on('room_list', (m) => Lobby.renderRoomList(m.rooms));
 
   Net.on('room_state', (m) => {
     if (!m.members.some((x) => x.id === myId)) return;
+    inRoom = true;
     Lobby.renderRoom(m, myId);
     if (m.status !== 'playing' && !inMatch && $('#result-overlay').classList.contains('hidden')) show('screen-room');
   });
 
-  Net.on('countdown', (m) => Lobby.setCountdown(m.n));
+  Net.on('countdown', (m) => { Lobby.setCountdown(m.n); if (m.n > 0) Sfx.play('click'); });
 
   Net.on('match_start', (m) => {
-    inMatch = true;
+    inMatch = true; inRoom = true;
     Lobby.setCountdown(0);
     $('#result-overlay').classList.add('hidden');
     show('screen-game');
@@ -103,17 +131,43 @@
   Net.on('ev', (m) => inMatch && Game.onEvent(m));
 
   Net.on('match_end', (m) => {
+    if (!inMatch) return;
     inMatch = false;
-    Game.stop();
     const my = Game.team;
+    Game.stop();
     const title = m.winner === 'draw' ? I18N.t('draw') : m.winner === my ? I18N.t('win') : I18N.t('lose');
     $('#result-title').textContent = title;
     $('#result-title').className = m.winner === 'draw' ? '' : m.winner === my ? 'win' : 'lose';
-    $('#result-detail').textContent =
-      I18N.t('reason_' + m.reason) + ' ' + I18N.t('result_towers', { b: m.blue.alive, r: m.red.alive });
+    const mm = Math.floor(m.time / 60), ss = String(m.time % 60).padStart(2, '0');
+    $('#result-detail').textContent = `${I18N.t('reason_' + m.reason)} ${I18N.t('result_towers', { b: m.blue.alive, r: m.red.alive })} • ⏱ ${mm}:${ss}`;
+    renderStats(m, my);
     $('#result-overlay').classList.remove('hidden');
+    Sfx.play(m.winner === my ? 'win' : 'lose');
   });
-  $('#btn-result-ok').onclick = () => { $('#result-overlay').classList.add('hidden'); show('screen-room'); Lobby.renderRoom(); };
+
+  // Bảng thống kê sau trận
+  function renderStats(m, my) {
+    const tb = $('#result-stats');
+    tb.innerHTML = '';
+    if (!m.stats) return;
+    const rows = [
+      ['st_towers_destroyed', 'towersDestroyed'], ['st_tower_dmg', 'towerDmg'], ['st_elixir_used', 'elixir'],
+      ['st_deployed', 'deployed'], ['st_unit_kills', 'unitKills'], ['st_hero_kills', 'heroKills'],
+      ['st_hero_deaths', 'heroDeaths'], ['st_hero_dmg', 'heroDmg'],
+    ];
+    const hero = (t) => m.heroes ? `${HEROES[m.heroes[t].type].icon} Lv${m.heroes[t].lv}` : '';
+    const head = document.createElement('tr');
+    head.innerHTML = `<th></th><th class="blue">${I18N.t('team_blue')}${my === 'blue' ? ' ★' : ''}<br><small>${hero('blue')}</small></th>` +
+      `<th class="red">${I18N.t('team_red')}${my === 'red' ? ' ★' : ''}<br><small>${hero('red')}</small></th>`;
+    tb.appendChild(head);
+    for (const [label, key] of rows) {
+      const b = m.stats.blue[key], r = m.stats.red[key];
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${I18N.t(label)}</td><td class="${b > r ? 'best' : ''}">${b}</td><td class="${r > b ? 'best' : ''}">${r}</td>`;
+      tb.appendChild(tr);
+    }
+  }
+  $('#btn-result-ok').onclick = () => { $('#result-overlay').classList.add('hidden'); if (inRoom) { show('screen-room'); Lobby.renderRoom(); } else show('screen-lobby'); };
 
   Net.on('error', (m) => toast(I18N.t(m.key)));
 
@@ -122,6 +176,7 @@
     if (e.key === 'Enter' && inMatch && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); Chat.focus(); }
   });
 
+  Home.showTab('battle');
   // Có tên sẵn → vào thẳng (tiện khi reload trang giữa trận)
   if (localStorage.getItem('rc_name') && localStorage.getItem('rc_token')) play();
 })();

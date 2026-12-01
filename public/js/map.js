@@ -1,6 +1,6 @@
 // ============================================================
 // js/map.js — Vẽ map tone sáng kiểu Plants vs Zombies (thủ tục, không cần ảnh)
-// Muốn dùng ảnh tự generate: đặt file  img/map/map.png  (tỉ lệ 18:32, dọc,
+// Muốn dùng ảnh tự generate: đặt file  img/map/map.png  (tỉ lệ 18:40 = 9:20, dọc,
 // đội Xanh ở DƯỚI). Nếu file tồn tại, game tự dùng ảnh thay cho map vẽ code.
 // ============================================================
 const MapRenderer = (() => {
@@ -60,6 +60,33 @@ const MapRenderer = (() => {
         lane(p.x, p.y, p.x, riverEdge, 1.3);
         lane(king.x, king.y, p.x, p.y, 1.0);
       }
+    }
+
+    // --- Fountain sau nhà chính ---
+    for (const team of ['blue', 'red']) {
+      const f = C.fountainOf(team), king = C.towerLayout(team).find((t) => t.kind === 'king');
+      lane(f.x, f.y, king.x, king.y, 1.2);
+      const R = C.FOUNTAIN.radius * T;
+      const fx = f.x * T, fy = f.y * T;
+      g.fillStyle = 'rgba(0,0,0,0.18)';
+      g.beginPath(); g.arc(fx + T * 0.08, fy + T * 0.12, R + T * 0.15, 0, 7); g.fill();
+      g.fillStyle = '#cfc8b8';                       // vành đá
+      g.beginPath(); g.arc(fx, fy, R + T * 0.1, 0, 7); g.fill();
+      g.fillStyle = '#e9e3d4';
+      g.beginPath(); g.arc(fx, fy, R - T * 0.05, 0, 7); g.fill();
+      const wg = g.createRadialGradient(fx, fy, R * 0.1, fx, fy, R * 0.8);
+      wg.addColorStop(0, '#bff3ff'); wg.addColorStop(1, '#3fb6ea');
+      g.fillStyle = wg;                              // nước
+      g.beginPath(); g.arc(fx, fy, R * 0.8, 0, 7); g.fill();
+      g.strokeStyle = team === 'blue' ? '#3d8bff' : '#ff4d4d';   // viền màu đội
+      g.lineWidth = Math.max(2, T * 0.12);
+      g.setLineDash([T * 0.35, T * 0.2]);
+      g.beginPath(); g.arc(fx, fy, R + T * 0.02, 0, 7); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = '#d9d2c2';                       // trụ giữa
+      g.beginPath(); g.arc(fx, fy, R * 0.22, 0, 7); g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.arc(fx, fy - R * 0.05, R * 0.1, 0, 7); g.fill();
     }
 
     // --- Nền sáng dưới nhà ---
@@ -124,7 +151,8 @@ const MapRenderer = (() => {
       g.beginPath(); g.moveTo(x * T, y * T); g.arc(x * T, y * T, r * T, 0.35, Math.PI * 2 - 0.05); g.closePath(); g.fill();
       g.strokeStyle = '#2e7d32'; g.lineWidth = 1; g.stroke();
     };
-    lily(1.6, 15.6, 0.38); lily(8.2, 16.3, 0.45); lily(10.6, 15.5, 0.3); lily(16.6, 16.4, 0.36);
+    const ry = C.RIVER_Y0;
+    lily(1.6, ry + 0.6, 0.38); lily(8.2, ry + 1.3, 0.45); lily(10.6, ry + 0.5, 0.3); lily(16.6, ry + 1.4, 0.36);
 
     // --- Cầu gỗ ---
     for (const b of C.BRIDGES) {
@@ -160,16 +188,36 @@ const MapRenderer = (() => {
   }
 
   // Vẽ map. flip=true khi người chơi đội Đỏ (xoay 180° để nhà mình luôn ở dưới)
+  // Map được vẽ 1 lần ở độ phân giải cao rồi co giãn theo zoom (không vẽ lại khi zoom)
+  const CACHE_T = 48;
   function draw(ctx, ox, oy, tile, flip, time) {
-    if (!cache || cacheTile !== tile) { cache = build(tile); cacheTile = tile; }
+    if (!cache) { cache = build(CACHE_T); cacheTile = CACHE_T; }
     ctx.save();
     if (flip) {
       ctx.translate(ox + W * tile, oy + H * tile);
       ctx.rotate(Math.PI);
     } else ctx.translate(ox, oy);
-    ctx.drawImage(cache, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(cache, 0, 0, W * tile, H * tile);
     if (!customImg) drawWater(ctx, tile, time);
+    drawFountainFx(ctx, tile, time);
     ctx.restore();
+  }
+
+  // Tia nước + lấp lánh ở fountain
+  function drawFountainFx(g, T, time) {
+    for (const team of ['blue', 'red']) {
+      const f = C.fountainOf(team), R = C.FOUNTAIN.radius * T;
+      g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = Math.max(1, T * 0.05);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + time * 0.5;
+        const k = (time * 1.2 + i * 0.17) % 1;
+        const rr = R * (0.25 + k * 0.5);
+        g.globalAlpha = 1 - k;
+        g.beginPath(); g.arc(f.x * T + Math.cos(a) * rr, f.y * T + Math.sin(a) * rr, T * 0.07, 0, 7); g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
   }
 
   // Sóng nước lấp lánh động
@@ -198,5 +246,5 @@ const MapRenderer = (() => {
     g.restore();
   }
 
-  return { draw, invalidate: () => (cache = null), get usingImage() { return !!customImg; } };
+  return { draw, invalidate: () => {}, rebuild: () => (cache = null), get usingImage() { return !!customImg; } };
 })();

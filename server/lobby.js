@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const C = require('../shared/config');
 const H = require('../shared/heroes');
+const { validDeck } = require('../shared/cards');
 const { Match } = require('./game');
 
 const rid = (n = 8) => crypto.randomBytes(n).toString('hex');
@@ -89,6 +90,7 @@ class Hub {
       case 'slot_pick': return this.pickSlot(p, m.slot);
       case 'ready': return this.setReady(p, !!m.value);
       case 'hero_pick': return this.pickHero(p, m.hero);
+      case 'deck_set': if (validDeck(m.deck, C.DECK_SIZE)) p.deck = m.deck.slice(); return;
       case 'chat': return this.chat(p, m.scope === 'team' ? 'team' : 'all', m.text);
       case 'set_name': p.name = cleanName(m.name); return this.refreshRoomOf(p);
       case 'input': {
@@ -212,13 +214,15 @@ class Hub {
 
   startMatch(room) {
     room.status = 'playing';
-    const slots = {}, heroTypes = {};
+    const slots = {}, heroTypes = {}, decks = {};
     for (const [id, m] of room.members) {
       slots[m.slot] = id;
+      const pl = this.players.get(id);
+      if (C.roleOfSlot(m.slot) === 'cmd' && pl && pl.deck) decks[C.teamOfSlot(m.slot)] = pl.deck;
       if (C.roleOfSlot(m.slot) === 'hero') heroTypes[C.teamOfSlot(m.slot)] = m.hero;
     }
     room.match = new Match({
-      slots, heroTypes,
+      slots, heroTypes, decks,
       onSnapshot: (snap) => this.sendSnapshot(room, snap),
       onEvent: (ev) => this.broadcast(room, { t: 'ev', ...ev }),
       onEnd: (result) => this.endMatch(room, result),

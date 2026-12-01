@@ -6,7 +6,7 @@
 // ============================================================
 const C = require('../shared/config');
 const H = require('../shared/heroes');
-const { UNITS, CARDS, DECK, canDeployAt } = require('../shared/cards');
+const { UNITS, CARDS, DEFAULT_DECK, validDeck, canDeployAt, deployBlockers } = require('../shared/cards');
 const K = require('./combat');
 const Heroes = require('./heroes');
 const Units = require('./units');
@@ -21,7 +21,7 @@ function shuffle(a) {
 
 class Match {
   // slots: { blue_cmd: playerId, blue_hero?: playerId, ... }  heroTypes: { blue: 'alpha'|null, red: ... }
-  constructor({ slots, heroTypes = {}, onSnapshot, onEvent, onEnd }) {
+  constructor({ slots, heroTypes = {}, decks = {}, onSnapshot, onEvent, onEnd }) {
     this.slots = slots;
     this.onSnapshot = onSnapshot;
     this.onEvent = onEvent;
@@ -46,8 +46,10 @@ class Match {
     });
 
     this.teams = {};
+    this.stats = {};
     for (const team of ['blue', 'red']) {
-      const deck = shuffle(DECK);
+      this.stats[team] = { elixir: 0, deployed: 0, towerDmg: 0, heroDmg: 0, unitKills: 0, heroKills: 0, heroDeaths: 0, towersDestroyed: 0 };
+      const deck = shuffle(validDeck(decks[team], C.DECK_SIZE) ? decks[team] : DEFAULT_DECK);
       this.teams[team] = { elixir: C.ELIXIR_START, hand: deck.slice(0, C.HAND_SIZE), queue: deck.slice(C.HAND_SIZE) };
     }
 
@@ -61,10 +63,8 @@ class Match {
     }
   }
 
-  spawnPoint(team) {
-    const k = C.towerLayout(team).find((t) => t.kind === 'king');
-    return { x: k.x, y: k.y + (team === 'blue' ? -2.3 : 2.3) };
-  }
+  // Hero hồi sinh ở fountain
+  spawnPoint(team) { return C.fountainOf(team); }
   byId(id) { return this.ents.find((e) => e.id === id); }
   event(ev) { this.onEvent(ev); }
 
@@ -134,6 +134,7 @@ class Match {
 
   // ---------------- Đòn đánh thường ----------------
   attack(att, tgt) {
+    if (att.kind === 'hero') att.lastCombat = this.time;
     this.event({ e: 'hit', from: att.id, to: tgt.id, p: att.projectile || 'melee' });
     if (att.splash) {
       for (const e of K.enemiesInRadius(this, att.team, tgt.x, tgt.y, att.splash)) {
@@ -152,6 +153,13 @@ class Match {
       tgt.st.shieldHp -= ab; dmg -= ab;
     }
     tgt.hp -= dmg;
+    if (src && src.team && src.team !== tgt.team) {
+      const st = this.stats[src.team];
+      if (tgt.kind === 'tower') st.towerDmg += dmg;
+      if (src.kind === 'hero') st.heroDmg += dmg;
+    }
+    if (tgt.kind === 'hero') tgt.lastCombat = this.time;
+    if (src && src.kind === 'hero') src.lastCombat = this.time;
     if (src && src.team !== tgt.team) { tgt.lastAttacker = src; tgt.lastHitAt = this.time; }
     if (tgt.kind === 'tower' && tgt.tkind === 'king') tgt.active = true;
     if (tgt.hp <= 0) this.kill(tgt, src);
@@ -161,19 +169,24 @@ class Match {
   kill(e, src) {
     if (e.dead) return;
     e.hp = 0;
+    const enemy = C.enemyOf(e.team);
     if (e.kind === 'tower') {
+      this.stats[enemy].towersDestroyed++;
       e.dead = true;
       this.event({ e: 'tower_down', id: e.id, team: e.team });
       for (const tw of this.towers) if (tw.team === e.team && tw.tkind === 'king') tw.active = true;
       return;
     }
     if (e.kind === 'hero') {
+      this.stats[e.team].heroDeaths++;
+      this.stats[enemy].heroKills++;
       e.dead = true; e.cmd = null;
-      e.respawnIn = C.HERO_RESPAWN_BASE + C.HERO_RESPAWN_PER_LV * e.lv;
+      e.respawnIn = C.respawnTime(e.lv, this.time);
       this.event({ e: 'hero_down', team: e.team, respawnIn: e.respawnIn });
       return;
     }
     e.dead = true;
+    if (src) this.stats[enemy].unitKills++;
     const d = UNITS[e.type];
     if (d.deathAoe) { // Bomb nổ
       for (const v of K.enemiesInRadius(this, e.team, e.x, e.y, d.deathAoe.radius, { noAir: true, includeInvisible: true }))
@@ -231,9 +244,12 @@ class Match {
     const x = +m.x, y = +m.y;
     if (!card || !tm.hand.includes(m.card) || !isFinite(x) || !isFinite(y)) return;
     if (tm.elixir < card.cost) return this.event({ e: 'deny', team, reason: 'elixir' });
-    if (!canDeployAt(C, team, card, x, y, this.enemyPrincessDown(team))) return this.event({ e: 'deny', team, reason: 'zone' });
+    if (!canDeployAt(C, team, card, x, y, this.enemyPrincessDown(team), deployBlockers(C, this.towers)))
+      return this.event({ e: 'deny', team, reason: 'zone' });
 
     tm.elixir -= card.cost;
+    this.stats[team].elixir += card.cost;
+    this.stats[team].deployed++;
     const i = tm.hand.indexOf(m.card);
     tm.queue.push(m.card);
     tm.hand[i] = tm.queue.shift();
@@ -267,6 +283,12 @@ class Match {
       }
       delete this.slots[slot];
     }
+    // Cả đội không còn ai (người thả quân lẫn hero đều rời) → xử thua
+    if (!this.running) return;
+    for (const team of ['blue', 'red']) {
+      const humans = Object.keys(this.slots).filter((s) => C.teamOfSlot(s) === team);
+      if (!humans.length) return this.finish(C.enemyOf(team), 'forfeit');
+    }
   }
 
   // ---------------- Kết thúc ----------------
@@ -291,10 +313,20 @@ class Match {
       else if (Math.abs(b.hpPct - r.hpPct) > 0.001) winner = b.hpPct > r.hpPct ? 'blue' : 'red';
       else winner = 'draw';
     }
-    if (!winner) return;
+    if (winner) this.finish(winner, reason);
+  }
+
+  finish(winner, reason) {
+    if (!this.running) return;
     this.stop();
     this.onSnapshot(this.snapshot());
-    this.onEnd({ winner, reason, blue: b, red: r, time: Math.round(this.time) });
+    const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)]));
+    this.onEnd({
+      winner, reason, time: Math.round(this.time),
+      blue: this.towerSummary('blue'), red: this.towerSummary('red'),
+      stats: { blue: round(this.stats.blue), red: round(this.stats.red) },
+      heroes: { blue: { type: this.heroes.blue.type, lv: this.heroes.blue.lv }, red: { type: this.heroes.red.type, lv: this.heroes.red.lv } },
+    });
   }
 
   // ---------------- Snapshot ----------------
@@ -313,6 +345,7 @@ class Match {
       alive: !h.dead, rs: h.dead ? Math.ceil(h.respawnIn) : 0, ai: h.ai, mv: h.moving, f: h.facing,
       sk: h.sk, pts: Heroes.pointsLeft(h),
       cd: { s1: r2(h.cds.s1), s2: r2(h.cds.s2), ult: r2(h.cds.ult) },
+      heal: h.healing ? 1 : 0,
       giant: t < h.giantUntil ? r2(h.giantUntil - t) : 0, haste: t < h.hasteUntil ? 1 : 0,
       mark: h.mark ? { id: h.mark.target, left: r2(h.mark.until - t) } : null,
       fl: this.flags(h), sh: K.shielded(h, t) ? Math.ceil(h.st.shieldHp) : 0,

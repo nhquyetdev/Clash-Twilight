@@ -19,7 +19,7 @@ function createHero(match, team, type, ai) {
     st: K.newStatus(), atkCd: 0, cmd: null, autoTarget: null,
     giantUntil: 0, hasteUntil: 0, mark: null,
     respawnIn: 0, dead: false, facing: team === 'blue' ? -1 : 1, moving: false,
-    retreating: false, thinkIn: 0, lastAttacker: null, lastHitAt: -99,
+    retreating: false, thinkIn: 0, lastAttacker: null, lastHitAt: -99, lastCombat: -99, healing: false,
   };
   recalc(h, match.time, true);
   match.ents.push(h);
@@ -263,7 +263,7 @@ function updateHero(match, h, dt) {
     h.respawnIn -= dt;
     if (h.respawnIn <= 0) {
       const sp = match.spawnPoint(h.team);
-      Object.assign(h, { dead: false, x: sp.x, y: sp.y, cmd: null, atkCd: 0, st: K.newStatus(), giantUntil: 0, hasteUntil: 0, mark: null, retreating: false });
+      Object.assign(h, { dead: false, x: sp.x, y: sp.y, cmd: null, atkCd: 0, st: K.newStatus(), giantUntil: 0, hasteUntil: 0, mark: null, retreating: false, lastCombat: -99 });
       recalc(h, t, true);
       match.event({ e: 'respawn', team: h.team });
     }
@@ -273,8 +273,10 @@ function updateHero(match, h, dt) {
   if (h._giant !== t < h.giantUntil || h._haste !== t < h.hasteUntil) recalc(h, t);
   if (h.mark && t >= h.mark.until) h.mark = null;
 
-  if (K.dist(h, match.spawnPoint(h.team)) < C.HERO_HOME_RADIUS)
-    h.hp = Math.min(h.maxHp, h.hp + h.maxHp * C.HERO_HOME_REGEN * dt);
+  // Fountain: ngừng giao tranh FOUNTAIN_IDLE giây thì hồi máu rất nhanh
+  h.healing = K.dist(h, C.fountainOf(h.team)) <= C.FOUNTAIN.radius + 0.3 &&
+    t - h.lastCombat >= C.FOUNTAIN_IDLE && h.hp < h.maxHp;
+  if (h.healing) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * C.FOUNTAIN_HEAL * dt);
 
   const sm = K.slowMult(h, t);
   h.atkCd = Math.max(0, h.atkCd - dt * sm);
@@ -311,7 +313,9 @@ function updateHero(match, h, dt) {
     h.autoTarget = tgt;
   }
   if (!tgt) return;
-  if (K.edgeDist(h, tgt) <= h.range + 0.15) {
+  // Trong fountain: không đánh thường được (chỉ để hồi máu, không thủ nhà từ đây)
+  const inF = C.inFountain(h.team, h, 0);
+  if (K.edgeDist(h, tgt) <= h.range + 0.15 && !inF) {
     if (Math.abs(tgt.x - h.x) > 0.05) h.facing = tgt.x < h.x ? -1 : 1;
     if (h.atkCd <= 0) { h.atkCd = 1 / h.as; match.attack(h, tgt); }
   } else if (c && c.type === 'attack') {

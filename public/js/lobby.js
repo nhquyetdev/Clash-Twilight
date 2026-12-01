@@ -84,7 +84,7 @@ const Lobby = (() => {
       const b = document.createElement(editable ? 'button' : 'div');
       b.className = 'hero-opt' + (who.hero === id ? ' sel' : '');
       const d = id && HEROES[id];
-      b.innerHTML = `<span class="hi">${d ? d.icon : '🎲'}</span><span class="hn"></span>`;
+      b.innerHTML = `<span class="hi">${d ? Art.icon('hero_' + id, d.icon) : '🎲'}</span><span class="hn"></span>`;
       b.querySelector('.hn').textContent = d ? d.name : I18N.t('hero_random');
       if (d) b.title = I18N.pick(d.role) + ' — ' + I18N.pick(d.desc);
       if (editable) b.onclick = () => Net.send('hero_pick', { hero: id });
@@ -103,6 +103,7 @@ const Lobby = (() => {
   function setCountdown(n) { countdown = n; renderRoom(); }
 
   I18N.onChange(() => { renderRoomList(); renderRoom(); });
+  Art.onReady(() => renderRoom());
 
   return { renderRoomList, renderRoom, setCountdown, get room() { return lastRoom; } };
 })();

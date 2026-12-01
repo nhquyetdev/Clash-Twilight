@@ -28,7 +28,7 @@ const CardsUI = (() => {
       const c = CARDS[id];
       const el = document.createElement('div');
       el.className = 'card-slot' + (i === selected ? ' sel' : '') + (elixir < c.cost ? ' poor' : '') + ' t-' + c.type;
-      el.innerHTML = `<div class="c-icon">${c.icon}</div><div class="c-name"></div><div class="c-cost">${c.cost}</div><div class="c-key">${i + 1}</div>`;
+      el.innerHTML = `<div class="c-icon">${Art.icon(id, c.icon)}</div><div class="c-name"></div><div class="c-cost">${c.cost}</div><div class="c-key">${i + 1}</div>`;
       el.querySelector('.c-name').textContent = c.name;
       el.title = `${c.name} (${c.cost}) — ${I18N.pick(c.desc)}`;
       el.addEventListener('pointerdown', (e) => { e.preventDefault(); select(i); drag = { i, moved: false }; });
@@ -37,7 +37,7 @@ const CardsUI = (() => {
     if (next) {
       const n = document.createElement('div');
       n.className = 'card-next';
-      n.innerHTML = `<small>${I18N.t('next_card')}</small><div>${CARDS[next].icon}</div>`;
+      n.innerHTML = `<small>${I18N.t('next_card')}</small><div class="next-icon">${Art.icon(next, CARDS[next].icon)}</div>`;
       handEl.appendChild(n);
     }
   }
@@ -80,6 +80,7 @@ const CardsUI = (() => {
   function key(n) { if (n >= 0 && n < hand.length) { drag = null; select(n); } }
   function reset() { hand = []; next = null; selected = -1; handEl.innerHTML = ''; }
   I18N.onChange(render);
+  Art.onReady(render);
 
   return { update, deselect, key, reset, get elixir() { return elixir; } };
 })();

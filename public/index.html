@@ -29,11 +29,66 @@
     </div>
   </section>
 
+  <!-- ===== Màn chính (menu có tab) — js/home.js ===== -->
+  <section id="screen-home" class="screen">
+    <div class="home">
+      <div class="home-head">
+        <div class="avatar" id="home-avatar">?</div>
+        <div class="home-name"><b id="home-name"></b><small id="home-sub"></small></div>
+      </div>
+      <div class="home-body">
+        <!-- Tab Battle -->
+        <div class="tab-page" data-page="battle">
+          <div class="arena-card">
+            <canvas id="arena-preview" width="180" height="400"></canvas>
+            <div class="arena-title"><span data-i18n="arena_name"></span></div>
+          </div>
+          <div class="deck-mini-wrap">
+            <div class="row between"><b data-i18n="your_deck"></b><span class="muted" id="home-avg"></span></div>
+            <div id="deck-mini" class="deck-mini"></div>
+          </div>
+          <button id="btn-home-play" class="btn huge play-btn">⚔ <span data-i18n="battle"></span></button>
+        </div>
+        <!-- Tab Cards: chọn bộ bài + xem tướng -->
+        <div class="tab-page" data-page="cards">
+          <div class="row between"><h2 data-i18n="deck_title"></h2><span class="muted" id="deck-avg"></span></div>
+          <p class="muted small" data-i18n="deck_help"></p>
+          <div id="deck-grid" class="deck-grid"></div>
+          <h3 data-i18n="collection"></h3>
+          <div id="collection-grid" class="collection-grid"></div>
+          <h3 data-i18n="heroes_title"></h3>
+          <div id="hero-gallery" class="hero-gallery"></div>
+        </div>
+        <!-- Tab khoá -->
+        <div class="tab-page locked-page" data-page="locked">
+          <div class="lock-big">🔒</div>
+          <h2 id="locked-title"></h2>
+          <p class="muted" data-i18n="coming_soon"></p>
+        </div>
+      </div>
+      <nav class="home-nav">
+        <button data-tab="shop" class="locked"><span>🛒</span><small data-i18n="tab_shop"></small></button>
+        <button data-tab="cards"><span>🃏</span><small data-i18n="tab_cards"></small></button>
+        <button data-tab="battle" class="active"><span>⚔️</span><small data-i18n="tab_battle"></small></button>
+        <button data-tab="clan" class="locked"><span>🛡️</span><small data-i18n="tab_clan"></small></button>
+        <button data-tab="events" class="locked"><span>🏆</span><small data-i18n="tab_events"></small></button>
+      </nav>
+    </div>
+  </section>
+
+  <!-- Chi tiết thẻ / tướng -->
+  <div id="info-overlay" class="overlay hidden">
+    <div class="card center-card info-card">
+      <div id="info-body"></div>
+      <div class="row center gap"><button id="btn-info-close" class="btn primary" data-i18n="close"></button></div>
+    </div>
+  </div>
+
   <!-- ===== Màn 2: danh sách phòng ===== -->
   <section id="screen-lobby" class="screen">
     <div class="card wide-card">
       <div class="row between">
-        <h2 data-i18n="lobby"></h2>
+        <h2><button id="btn-lobby-back" class="btn small ghost">←</button> <span data-i18n="lobby"></span></h2>
         <span class="muted"><span data-i18n="hello"></span> <b id="lbl-me"></b></span>
       </div>
       <div class="row gap">
@@ -98,6 +153,16 @@
         <!-- Người điều khiển hero: thanh skill (js/hero-ui.js) -->
         <div id="hud-hero" class="hud-panel"></div>
         <div id="banner"></div>
+        <!-- Zoom / camera -->
+        <div id="zoom-ui">
+          <button id="zoom-in" class="zbtn" title="Zoom +">＋</button>
+          <input id="zoom-slider" type="range" min="100" max="280" value="100" orient="vertical">
+          <button id="zoom-out" class="zbtn" title="Zoom −">－</button>
+          <button id="zoom-fit" class="zbtn" title="Fit">⛶</button>
+          <button id="zoom-follow" class="zbtn" title="Follow (Space)">🎯</button>
+        </div>
+        <!-- Hero chết: màn xám -->
+        <div id="dead-overlay"><div>💀</div><b></b></div>
       </div>
       <div class="card chat-card" id="game-chat-host"></div>
     </div>
@@ -108,6 +173,7 @@
     <div class="card center-card">
       <h1 id="result-title"></h1>
       <p id="result-detail"></p>
+      <table id="result-stats" class="result-stats"></table>
       <button id="btn-result-ok" class="btn big primary" data-i18n="back_to_room"></button>
     </div>
   </div>
@@ -127,6 +193,11 @@
         <span data-i18n="your_name"></span>
         <input id="inp-name-settings" maxlength="16">
       </label>
+      <label class="field">
+        <span><span data-i18n="volume"></span> <b id="vol-val"></b></span>
+        <input id="inp-volume" type="range" min="0" max="100">
+      </label>
+      <button id="btn-leave-match" class="btn" data-i18n="leave_match" style="display:none"></button>
       <button id="btn-settings-close" class="btn primary" data-i18n="close"></button>
     </div>
   </div>
@@ -138,7 +209,9 @@
   <script src="/shared/heroes.js"></script>
   <script src="/shared/cards.js"></script>
   <script src="js/i18n.js"></script>
+  <script src="js/sfx.js"></script>
   <script src="js/net.js"></script>
+  <script src="js/art.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/lobby.js"></script>
   <script src="js/map.js"></script>
@@ -147,6 +220,7 @@
   <script src="js/cards-ui.js"></script>
   <script src="js/hero-ui.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/home.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
