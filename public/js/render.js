@@ -43,10 +43,10 @@ const Render = (() => {
   function status(v, x, y, flags) {
     const { g, T } = v;
     const icons = [];
-    if (flags & 1) icons.push('💫');
-    if (flags & 2) icons.push('🐌');
-    if (flags & 16) icons.push('😱');
-    if (flags & 64) icons.push('⛔');
+    if (flags & 1) icons.push(['st_stun', '💫']);
+    if (flags & 2) icons.push(['st_slow', '🐌']);
+    if (flags & 16) icons.push(['st_fear', '😱']);
+    if (flags & 64) icons.push(['st_disabled', '⛔']);
     if (flags & 32) { // khiên
       g.strokeStyle = 'rgba(160,220,255,0.9)'; g.lineWidth = Math.max(2, T * 0.06);
       g.fillStyle = 'rgba(160,220,255,0.18)';
@@ -54,7 +54,24 @@ const Render = (() => {
     }
     if (!icons.length) return;
     g.font = `${Math.round(T * 0.38)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    icons.forEach((ic, i) => g.fillText(ic, x + (i - (icons.length - 1) / 2) * T * 0.42, y));
+    const sz = T * 0.42;
+    icons.forEach(([name, emo], i) => {
+      const cx = x + (i - (icons.length - 1) / 2) * T * 0.46;
+      icon(g, name, emo, cx, y, sz);
+    });
+  }
+
+  // Vẽ icon pixel (img/icons) lên canvas; chưa có ảnh thì vẽ emoji
+  function icon(g, name, emoji, cx, cy, size) {
+    const im = Art.image(name);
+    if (im) {
+      const sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = false;
+      g.drawImage(im, cx - size / 2, cy - size / 2, size, size);
+      g.imageSmoothingEnabled = sm;
+    } else {
+      g.font = `${Math.round(size * 0.9)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(emoji, cx, cy);
+    }
   }
 
   // ---------- Hiệu ứng tạm ----------
@@ -110,10 +127,10 @@ const Render = (() => {
 
   // ---------- Vùng thả quân (tô đỏ chỗ không được thả) ----------
   function deployOverlay(v, team, card, pocket, blockers) {
-    const { g, T } = v;
+    const { g, T } = v, M = v.map || C;
     g.fillStyle = 'rgba(255,40,40,0.22)';
-    for (let y = 0; y < C.MAP_H; y++) for (let x = 0; x < C.MAP_W; x++) {
-      if (canDeployAt(C, team, card, x + 0.5, y + 0.5, pocket, blockers)) continue;
+    for (let y = 0; y < M.MAP_H; y++) for (let x = 0; x < M.MAP_W; x++) {
+      if (canDeployAt(M, team, card, x + 0.5, y + 0.5, pocket, blockers)) continue;
       const p = v.toScreen(x + (v.flip ? 1 : 0), y + (v.flip ? 1 : 0));
       g.fillRect(p.x, p.y, T + 0.5, T + 0.5);
     }
@@ -144,5 +161,5 @@ const Render = (() => {
     g.setLineDash([]);
   }
 
-  return { zones, status, effects, addHit, addRing, addTrail, addText, addPuff, deployOverlay, aimPreview, rangeCircle };
+  return { icon, zones, status, effects, addHit, addRing, addTrail, addText, addPuff, deployOverlay, aimPreview, rangeCircle };
 })();

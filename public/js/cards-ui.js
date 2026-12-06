@@ -11,6 +11,7 @@ const CardsUI = (() => {
   let selected = -1;
   let drag = null;
   let lastSig = '';
+  let cd = 0, chaos = false;
 
   // vạch chia elixir
   const ticks = $('#elixir-ticks');
@@ -62,8 +63,14 @@ const CardsUI = (() => {
   function update(snap, me, team) {
     elixir = snap.elixir[team];
     $('#elixir-fill').style.width = (elixir / C.ELIXIR_MAX) * 100 + '%';
-    $('#elixir-text').textContent = Math.floor(elixir) + ' / ' + C.ELIXIR_MAX;
-    $('#elixir-bar').classList.toggle('fast', !!snap.fast);
+    chaos = snap.phase === 'chaos';
+    $('#elixir-text').textContent = chaos ? '∞ CHAOS' : Math.floor(elixir) + ' / ' + C.ELIXIR_MAX;
+    $('#elixir-bar').classList.toggle('fast', snap.phase === 'double');
+    $('#elixir-bar').classList.toggle('chaos', chaos);
+    // Chaos: hồi giữa 2 lần thả
+    cd = me && me.cd ? me.cd : 0;
+    handEl.classList.toggle('cooling', cd > 0);
+    handEl.dataset.cd = cd > 0 ? cd.toFixed(1) : '';
     if (!me) return;
     const changed = me.hand.join() !== hand.join() || me.next !== next;
     const sig = me.hand.map((id) => (elixir >= CARDS[id].cost ? 1 : 0)).join('');
@@ -82,5 +89,5 @@ const CardsUI = (() => {
   I18N.onChange(render);
   Art.onReady(render);
 
-  return { update, deselect, key, reset, get elixir() { return elixir; } };
+  return { update, deselect, key, reset, get elixir() { return elixir; }, get cooldown() { return cd; } };
 })();

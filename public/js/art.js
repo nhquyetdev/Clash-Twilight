@@ -1,28 +1,49 @@
 // ============================================================
-// js/art.js — Ảnh đại diện thẻ bài / tướng cho giao diện
+// js/art.js — Ảnh cho giao diện: thẻ bài, chân dung tướng, icon
 //   img/cards/<thẻ>.png        vd. golem.png, fire_rain.png
-//   img/cards/hero_<loại>.png  vd. hero_alpha.png
-// Chưa có ảnh thì dùng biểu tượng emoji như cũ.
-// (Ảnh pixel hiện tại được tạo bằng tools/pixel_art.py)
+//   img/cards/hero_<loại>.png  vd. hero_alpha.png, hero_winter_xmas.png (skin theo map)
+//   img/icons/<tên>.png        vd. skill_winter_s1.png, attack.png, chat.png
+// Ảnh có trong img/pixel.json → hiển thị sắc nét (pixel); ảnh khác → mượt.
+// Chưa có ảnh thì dùng emoji như cũ.
 // ============================================================
 const Art = (() => {
-  let have = null;
+  let have = null, pixel = new Set();
   const waiters = [];
-  fetch('/api/images').then((r) => r.json()).catch(() => []).then((list) => {
-    have = new Set(list);
-    waiters.forEach((fn) => fn());
+  Promise.all([
+    fetch('/api/images').then((r) => r.json()).catch(() => []),
+    fetch('img/pixel.json').then((r) => r.json()).catch(() => []),
+  ]).then(([list, px]) => {
+    have = new Set(list); pixel = new Set(px);
+    // tải sẵn icon để vẽ lên canvas (trạng thái, AI, đánh dấu…)
+    for (const p of list) if (p.startsWith('img/icons/')) { const im = new Image(); im.src = p; imgs[p.slice(10, -4)] = im; }
+    applyDom();
+    waiters.splice(0).forEach((fn) => fn());
   });
+  const imgs = {};
 
-  function src(name) {
-    const p = `img/cards/${name}.png`;
+  // Phần tử HTML có data-ico="tên" → thay emoji bằng icon pixel (giữ emoji nếu chưa có ảnh)
+  function applyDom(root = document) {
+    root.querySelectorAll('[data-ico]').forEach((el) => {
+      const p = src(el.dataset.ico, 'icons');
+      if (p && !el.querySelector('img.ico')) el.innerHTML = tag(p, 'ico');
+    });
+  }
+  // Ảnh icon cho canvas (null nếu chưa tải xong)
+  function image(name) { const im = imgs[name]; return im && im.complete && im.naturalWidth ? im : null; }
+
+  const pathOf = (name, folder) => `img/${folder}/${name}.png`;
+  function src(name, folder = 'cards') {
+    const p = pathOf(name, folder);
     return have && have.has(p) ? p : null;
   }
-  // Trả về HTML: <img> nếu có ảnh, không thì emoji
-  function icon(name, emoji, cls = '') {
-    const s = src(name);
-    return s ? `<img class="art ${cls}" src="${s}" alt="" draggable="false">` : emoji;
+  function tag(p, cls) {
+    return `<img class="art ${pixel.has(p) ? 'pixel' : 'smooth'} ${cls}" src="${p}" alt="" draggable="false">`;
   }
+  // Ảnh thẻ / chân dung (hoặc emoji)
+  function icon(name, emoji, cls = '') { const p = src(name); return p ? tag(p, cls) : emoji; }
+  // Icon giao diện (hoặc emoji)
+  function ico(name, emoji, cls = '') { const p = src(name, 'icons'); return p ? tag(p, 'ico ' + cls) : emoji; }
   function onReady(fn) { if (have) fn(); else waiters.push(fn); }
 
-  return { src, icon, onReady };
+  return { src, icon, ico, image, applyDom, onReady };
 })();

@@ -23,7 +23,11 @@ const Sprites = (() => {
     for (const h of HEROES.list) load(`hero_${h}_${team}`, `img/heroes/${h}_${team}.png`);
     for (const u in CARDS_DATA.UNITS) load(`unit_${u}_${team}`, `img/units/${u}_${team}.png`);
   }
-  for (const h of HEROES.list) {
+  // tướng + các skin theo map (shared/maps.js → heroSkins, vd. winter_xmas)
+  const skins = new Set(HEROES.list);
+  for (const id of MAPS.LIST) Object.values(MAPS.get(id).heroSkins || {}).forEach((k) => skins.add(k));
+  for (const team of ['blue', 'red']) for (const h of skins) load(`hero_${h}_${team}`, `img/heroes/${h}_${team}.png`);
+  for (const h of skins) {
     load(`hero_${h}`, `img/heroes/${h}.png`);
     for (const st of STATES) load(`hero_${h}@${st}`, `img/heroes/${h}_${st}.png`);
   }
@@ -33,10 +37,16 @@ const Sprites = (() => {
   }
 
   // Hỏi server có những ảnh nào rồi chỉ tải những ảnh đó
-  fetch('/api/images').then((r) => r.json()).catch(() => null).then((list) => {
+  // img/pixel.json = danh sách ảnh pixel art (vẽ sắc nét); ảnh khác (vd. ảnh tự vẽ) vẽ mượt
+  Promise.all([
+    fetch('/api/images').then((r) => r.json()).catch(() => null),
+    fetch('img/pixel.json').then((r) => r.json()).catch(() => []),
+  ]).then(([list, pixel]) => {
+    const px = new Set(pixel);
     for (const key in wanted) {
       if (list && !list.includes(wanted[key])) continue;
       const im = new Image();
+      im.pixel = px.has(wanted[key]);
       im.onload = () => (imgs[key] = im);
       im.src = wanted[key];
     }
@@ -82,11 +92,11 @@ const Sprites = (() => {
 
   // Vẽ khung từ sprite sheet (nếu có) hoặc ảnh tĩnh. Trả về false nếu không có ảnh nào.
   function drawImageAnim(g, base, team, p, time, h) {
-    g.imageSmoothingEnabled = !GAME_CONFIG.PIXEL_ART;
     let sheet = imgs[`${base}@${p.state}`];
     if (!sheet && p.state === 'cast') sheet = imgs[`${base}@attack`];
     if (!sheet && p.state === 'walk') sheet = imgs[`${base}@idle`];
     if (sheet) {
+      g.imageSmoothingEnabled = !sheet.pixel;
       const n = Math.max(1, Math.round(sheet.width / sheet.height));
       const fw = sheet.width / n;
       const fi = p.state === 'attack' || p.state === 'cast'
@@ -99,10 +109,12 @@ const Sprites = (() => {
     if (!im) { // chỉ có sheet khác: dùng khung đầu của sheet bất kỳ
       const any = STATES.map((st) => imgs[`${base}@${st}`]).find(Boolean);
       if (!any) return false;
+      g.imageSmoothingEnabled = !any.pixel;
       const n = Math.max(1, Math.round(any.width / any.height)), fw = any.width / n, w = (fw / any.height) * h;
       g.drawImage(any, 0, 0, fw, any.height, -w / 2, -h, w, h);
       return true;
     }
+    g.imageSmoothingEnabled = !im.pixel;
     const w = (im.width / im.height) * h;
     g.drawImage(im, -w / 2, -h, w, h);
     return true;
@@ -126,7 +138,7 @@ const Sprites = (() => {
   }
 
   // ---------- Hero ----------
-  function drawHero(g, x, y, T, type, team, facing, time, moving, scale = 1, a = null) {
+  function drawHero(g, x, y, T, type, team, facing, time, moving, scale = 1, a = null, skin = type) {
     const p = anim(a, time, moving, type.length * 1.7 + (team === 'red' ? 3 : 0));
     g.fillStyle = 'rgba(0,0,0,0.22)';
     g.beginPath(); g.ellipse(x, y + T * 0.35, T * 0.45 * scale, T * 0.16 * scale, 0, 0, 7); g.fill();
@@ -138,7 +150,7 @@ const Sprites = (() => {
     // ảnh PNG / sprite sheet
     g.save();
     if (facing < 0) g.scale(-1, 1);
-    const drawn = drawImageAnim(g, 'hero_' + type, team, p, time, T * 1.6);
+    const drawn = drawImageAnim(g, 'hero_' + skin, team, p, time, T * 1.6) || (skin !== type && drawImageAnim(g, 'hero_' + type, team, p, time, T * 1.6));
     g.restore();
     if (!drawn) drawHeroPlaceholder(g, T, type, team, facing);
     endAnim(g, T, p);

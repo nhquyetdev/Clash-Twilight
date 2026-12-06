@@ -11,6 +11,7 @@
 // ============================================================
 const Game = (() => {
   const C = GAME_CONFIG;
+  let M = C; // map của trận hiện tại (shared/maps.js) — kế thừa C, có hình học riêng
   const { UNITS, CARDS, canDeployAt, deployBlockers } = CARDS_DATA;
   const $ = (s) => document.querySelector(s);
   const canvas = $('#game-canvas');
@@ -35,14 +36,14 @@ const Game = (() => {
   const cam = { z: 1, x: C.MAP_W / 2, y: C.MAP_H / 2, follow: false, shake: 0 }; // x,y: toạ độ "màn hình" (đã lật)
   let T0 = 20, area = { x0: 0, y0: 0, x1: 100, y1: 100 };
 
-  function viewPos(x, y) { return flip ? { x: C.MAP_W - x, y: C.MAP_H - y } : { x, y }; }
+  function viewPos(x, y) { return flip ? { x: M.MAP_W - x, y: M.MAP_H - y } : { x, y }; }
 
   function layout() {
     T = T0 * cam.z;
     const aw = area.x1 - area.x0, ah = area.y1 - area.y0;
     const vw = aw / T, vh = ah / T;
-    cam.x = vw >= C.MAP_W ? C.MAP_W / 2 : Math.max(vw / 2, Math.min(C.MAP_W - vw / 2, cam.x));
-    cam.y = vh >= C.MAP_H ? C.MAP_H / 2 : Math.max(vh / 2, Math.min(C.MAP_H - vh / 2, cam.y));
+    cam.x = vw >= M.MAP_W ? M.MAP_W / 2 : Math.max(vw / 2, Math.min(M.MAP_W - vw / 2, cam.x));
+    cam.y = vh >= M.MAP_H ? M.MAP_H / 2 : Math.max(vh / 2, Math.min(M.MAP_H - vh / 2, cam.y));
     const sx = cam.shake ? (Math.random() - 0.5) * cam.shake * T * 0.6 : 0;
     const sy = cam.shake ? (Math.random() - 0.5) * cam.shake * T * 0.6 : 0;
     ox = (area.x0 + area.x1) / 2 - cam.x * T + sx;
@@ -68,18 +69,20 @@ const Game = (() => {
 
   // ---------------- Bắt đầu / dừng ----------------
   function start(info) {
+    M = MAPS.get(info.map);
     mySlot = info.you;
     myTeam = C.teamOfSlot(mySlot) || 'blue';
     myRole = C.roleOfSlot(mySlot) || 'cmd';
     flip = myTeam === 'red';
     towers = {};
-    for (const t of [...C.towerLayout('blue'), ...C.towerLayout('red')]) {
-      const hp = C.TOWER_STATS[t.kind].hp;
+    for (const t of [...M.towerLayout('blue'), ...M.towerLayout('red')]) {
+      const hp = M.TOWER_STATS[t.kind].hp;
       towers[t.uid] = { ...t, hp, maxHp: hp, active: t.kind !== 'king', fl: 0 };
     }
     heroes = {}; units = {}; anims = {}; snap = null; priv = null; aim = null; wasDead = false;
     $('#hud-role').textContent = I18N.t(myRole === 'hero' ? 'role_banner_hero' : 'role_banner_cmd', { team: I18N.t('team_' + myTeam) });
     $('#hud-role').className = 'team-' + myTeam;
+    setTimeout(() => $('#hud-role').classList.add('fade'), 7000); // tự ẩn cho gọn
     $('#hud-cmd').style.display = myRole === 'cmd' ? '' : 'none';
     $('#hud-hero').style.display = myRole === 'hero' ? '' : 'none';
     $('#zoom-follow').style.display = myRole === 'hero' ? '' : 'none';
@@ -90,17 +93,21 @@ const Game = (() => {
     running = true;
     resize();
     // Hero: phóng to + bám theo hero. Người thả quân: xem toàn map.
-    if (myRole === 'hero') { setZoom(1.7); setFollow(true); centerOn(C.fountainOf(myTeam).x, C.fountainOf(myTeam).y); }
+    if (myRole === 'hero') { setZoom(1.7); setFollow(true); centerOn(M.fountainOf(myTeam).x, M.fountainOf(myTeam).y); }
     else { setZoom(1); setFollow(false); }
     lastFrame = performance.now();
     requestAnimationFrame(frame);
   }
   function stop() { running = false; aim = null; setDead(false); }
 
-  function setHint(text, warn) {
+  let hintTimer = null;
+  function setHint(text, warn, sticky) {
     const h = $('#hud-hint');
     h.textContent = text || '';
     h.classList.toggle('warn', !!warn);
+    h.classList.remove('fade');
+    clearTimeout(hintTimer);
+    if (!sticky) hintTimer = setTimeout(() => h.classList.add('fade'), 6000); // tự ẩn cho gọn màn hình
   }
 
   // Màn hình xám khi hero của mình chết
@@ -175,12 +182,22 @@ const Game = (() => {
       case 'pulse': Render.addRing(ev.x, ev.y, ev.r, '#ff7a1a', 0.4); Sfx.play('fire'); break;
       case 'deploy': Render.addPuff(ev.x, ev.y, ev.team === myTeam ? '#ffffff' : '#ff9a9a'); if (ev.team === myTeam) Sfx.play('deploy'); break;
       case 'deny':
-        if (ev.team === myTeam && myRole === 'cmd') { banner(I18N.t(ev.reason === 'elixir' ? 'deny_elixir' : 'deny_zone'), true); Sfx.play('deny'); }
+        if (ev.team === myTeam && myRole === 'cmd') { banner(I18N.t('deny_' + ev.reason), true); Sfx.play('deny'); }
         break;
       case 'levelup':
-        if (ev.team === myTeam && (ev.ult || ev.level === C.HERO_MAX_LEVEL)) { banner(I18N.t('level_up', { lv: ev.level })); Sfx.play('level'); }
+        if (ev.team === myTeam && (ev.ult || ev.level === M.HERO_MAX_LEVEL)) { banner(I18N.t('level_up', { lv: ev.level })); Sfx.play('level'); }
         break;
-      case 'fast_pace': banner(I18N.t('fast_pace')); Sfx.play('fast'); break;
+      case 'phase':
+        banner(I18N.t(ev.phase === 'chaos' ? 'phase_chaos' : 'phase_double'));
+        Sfx.play(ev.phase === 'chaos' ? 'ult' : 'fast');
+        if (ev.phase === 'chaos') shake(0.6);
+        break;
+      case 'reward': // +vàng nổi ở chỗ địch chết (chỉ đội mình thấy)
+        if (ev.team !== myTeam) break;
+        if (ev.src === 'tower' && heroes[myTeam]) Render.addText(heroes[myTeam].dx, heroes[myTeam].dy - 1.4, `+${ev.gold} 💰  +${ev.xp} XP`, '#ffd23f');
+        else if (ev.x != null && myRole === 'hero') Render.addText(ev.x, ev.y - 0.6, `+${ev.gold}`, ev.src === 'kill' ? '#ffd23f' : '#ffe9a0');
+        break;
+      case 'buy': if (ev.team === myTeam && myRole === 'hero') { Sfx.play('level'); banner(`${ITEMS[ev.item].icon} ${I18N.pick(ITEMS[ev.item].name)} ${ITEMS[ev.item].tiers.length > 1 ? 'Lv' + ev.tier : ''}`); } break;
       case 'tower_down': banner(I18N.t(ev.team === myTeam ? 'tower_down_mine' : 'tower_down_enemy')); Sfx.play('tower'); shake(1); break;
       case 'hero_down':
         if (ev.team === myTeam && myRole === 'hero') banner(I18N.t('hero_down_me', { n: Math.ceil(ev.respawnIn) }), true);
@@ -216,7 +233,7 @@ const Game = (() => {
   }
   function toWorld(sx, sy) {
     let x = (sx - ox) / T, y = (sy - oy) / T;
-    if (flip) { x = C.MAP_W - x; y = C.MAP_H - y; }
+    if (flip) { x = M.MAP_W - x; y = M.MAP_H - y; }
     return { x, y };
   }
   function clientToCanvas(cx, cy) {
@@ -225,19 +242,32 @@ const Game = (() => {
   }
   function clientToWorld(cx, cy) { const p = clientToCanvas(cx, cy); return toWorld(p.x, p.y); }
 
+  // Bố cục: màn NGANG → bảng điều khiển dọc bên phải; màn DỌC (điện thoại) → tay bài ở dưới như Clash Royale.
+  // Map luôn được phóng to tối đa trong phần còn lại.
   function resize() {
     const wrap = $('#game-wrap');
     dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = wrap.clientWidth, h = wrap.clientHeight;
+    const side = w > h * 0.95 && w >= 640;
+    wrap.classList.toggle('layout-side', side);
+    wrap.classList.toggle('layout-bottom', !side);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-    const panel = myRole === 'cmd' ? $('#hud-cmd') : $('#hud-hero');
-    const top = 98 * dpr, bot = ((panel && panel.offsetHeight) || 90) * dpr + 14 * dpr;
-    area = { x0: 0, y0: top, x1: canvas.width, y1: canvas.height - bot };
-    T0 = Math.max(4, Math.min(canvas.width / C.MAP_W, (area.y1 - area.y0) / C.MAP_H));
+    const dock = $('#hud-dock');
+    const top = 44 * dpr;
+    if (side) {
+      const dw = (dock.offsetWidth || 228) + 16;
+      area = { x0: 52 * dpr, y0: top, x1: canvas.width - dw * dpr, y1: canvas.height - 6 * dpr };
+    } else {
+      const dh = (dock.offsetHeight || 120) + 8;
+      area = { x0: 0, y0: top, x1: canvas.width, y1: canvas.height - dh * dpr };
+    }
+    T0 = Math.max(4, Math.min((area.x1 - area.x0) / M.MAP_W, (area.y1 - area.y0) / M.MAP_H));
     layout();
   }
   window.addEventListener('resize', () => running && resize());
+  // tay bài / thanh skill đổi kích thước → tính lại vùng map
+  if (window.ResizeObserver) new ResizeObserver(() => running && resize()).observe($('#hud-dock'));
 
   // ---------------- Input: bấm / kéo / zoom ----------------
   function setAim(a) {
@@ -245,12 +275,12 @@ const Game = (() => {
     if (!a) {
       if (myRole === 'cmd') CardsUI.deselect();
       setHint(I18N.t(myRole === 'hero' ? 'keys_hero' : 'keys_cmd'));
-    } else if (a.kind === 'card') setHint(I18N.t('aim_card', { name: CARDS[a.card].name }));
-    else setHint(I18N.t('aim_point'));
+    } else if (a.kind === 'card') setHint(I18N.t('aim_card', { name: CARDS[a.card].name }), false, true);
+    else setHint(I18N.t('aim_point'), false, true);
   }
 
-  function inMap(w) { return w.x >= 0 && w.y >= 0 && w.x <= C.MAP_W && w.y <= C.MAP_H; }
-  const blockers = () => deployBlockers(C, Object.values(towers));
+  function inMap(w) { return w.x >= 0 && w.y >= 0 && w.x <= M.MAP_W && w.y <= M.MAP_H; }
+  const blockers = () => deployBlockers(M, Object.values(towers));
 
   // bấm (hoặc thả thẻ kéo) tại vị trí client
   function pointerAt(cx, cy, fromDrag) {
@@ -261,7 +291,8 @@ const Game = (() => {
     if (aim && aim.kind === 'card') {
       const card = CARDS[aim.card];
       if (CardsUI.elixir < card.cost) { banner(I18N.t('deny_elixir'), true); Sfx.play('deny'); return; }
-      if (!canDeployAt(C, myTeam, card, x, y, (priv && priv.pocket) || {}, blockers())) { banner(I18N.t('deny_zone'), true); Sfx.play('deny'); return; }
+      if (CardsUI.cooldown > 0) { banner(I18N.t('deny_cooldown'), true); Sfx.play('deny'); return; }
+      if (!canDeployAt(M, myTeam, card, x, y, (priv && priv.pocket) || {}, blockers())) { banner(I18N.t('deny_zone'), true); Sfx.play('deny'); return; }
       Net.send('input', { kind: 'deploy', card: aim.card, x, y });
       setAim(null);
       return;
@@ -273,9 +304,35 @@ const Game = (() => {
       return;
     }
     if (myRole === 'hero') {
+      // Kiểu MOBA: bấm (hoặc chuột phải) vào kẻ địch = đánh nó; bấm chỗ trống = đi tới
+      const foe = enemyAt(w.x, w.y);
+      if (foe) {
+        Net.send('input', { kind: 'hero_attack_target', id: foe.id });
+        clickMarker = { x: foe.x, y: foe.y, t: 0, attack: true };
+        return;
+      }
       Net.send('input', { kind: 'hero_move', x, y });
       clickMarker = { x, y, t: 0 };
     }
+  }
+
+  // Kẻ địch dưới vị trí bấm (tính cả độ cao của quân bay)
+  function enemyAt(x, y) {
+    const enemy = C.enemyOf(myTeam);
+    let best = null, bd = 1e9;
+    const test = (id, ex, ey, r) => {
+      const d = Math.hypot(x - ex, y - ey);
+      if (d <= r + 0.45 && d < bd) { bd = d; best = { id, x: ex, y: ey }; }
+    };
+    const eh = heroes[enemy];
+    if (eh && eh.alive) test('hero_' + enemy, eh.dx, eh.dy - 0.4, 0.6);
+    for (const u of Object.values(units)) {
+      if (u.team !== enemy || (u.fl & 12)) continue;
+      const d = UNITS[u.type], lift = d.air === 'high' ? 0.75 : d.air ? 0.4 : 0;
+      test(u.id, u.dx, u.dy - lift - 0.2, d.radius * 1.2);
+    }
+    for (const t of Object.values(towers)) if (t.team === enemy && t.hp > 0) test(t.uid, t.x, t.y - 0.5, M.TOWER_STATS[t.kind].radius);
+    return best;
   }
 
   const ptrs = new Map(); // pointerId → { x, y, sx, sy, moved, btn }
@@ -285,7 +342,7 @@ const Game = (() => {
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     const p = clientToCanvas(e.clientX, e.clientY);
-    ptrs.set(e.pointerId, { x: p.x, y: p.y, sx: e.clientX, sy: e.clientY, moved: e.button !== 0, btn: e.button });
+    ptrs.set(e.pointerId, { x: p.x, y: p.y, sx: e.clientX, sy: e.clientY, moved: e.button === 1, btn: e.button });
     hover = toWorld(p.x, p.y);
     if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()];
@@ -318,7 +375,7 @@ const Game = (() => {
     if (!pt) return;
     ptrs.delete(e.pointerId);
     if (ptrs.size < 2) pinch = null;
-    if (!cancel && !pt.moved && pt.btn === 0 && ptrs.size === 0) pointerAt(e.clientX, e.clientY, false);
+    if (!cancel && !pt.moved && (pt.btn === 0 || pt.btn === 2) && ptrs.size === 0) pointerAt(e.clientX, e.clientY, false);
   }
   canvas.addEventListener('pointerup', (e) => endPtr(e, false));
   canvas.addEventListener('pointercancel', (e) => endPtr(e, true));
@@ -347,7 +404,7 @@ const Game = (() => {
     if (cam.follow) { if (cam.z < 1.3) setZoom(1.7); const h = heroes[myTeam]; if (h) centerOn(h.dx, h.dy); }
   };
 
-  function heroAttack() { Net.send('input', { kind: 'hero_attack' }); }
+  function heroAttack(prefer) { Net.send('input', { kind: 'hero_attack', prefer }); }
 
   function heroSkill(slot) {
     if (!snap) return;
@@ -377,6 +434,8 @@ const Game = (() => {
     if (myRole === 'cmd' && '1234'.includes(k)) { CardsUI.key(+k - 1); return; }
     if (myRole === 'hero') {
       if (k === 'a') heroAttack();
+      else if (k === 'z') heroAttack('hero');
+      else if (k === 'x') heroAttack('struct');
       else if (k === 'q') heroSkill('s1');
       else if (k === 'w') heroSkill('s2');
       else if (k === 'r') heroSkill('ult');
@@ -405,10 +464,10 @@ const Game = (() => {
     cam.shake = Math.max(0, cam.shake - dt * 2.5);
     layout();
 
-    const view = { g: ctx, T, dpr, clock, myTeam, toScreen, flip };
-    ctx.fillStyle = '#3f7a22';
+    const view = { g: ctx, T, dpr, clock, myTeam, toScreen, flip, map: M };
+    ctx.fillStyle = MapRenderer.outside(M);
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    MapRenderer.draw(ctx, ox, oy, T, flip, clock);
+    MapRenderer.draw(ctx, M, ox, oy, T, flip, clock);
 
     if (aim && aim.kind === 'card') Render.deployOverlay(view, myTeam, CARDS[aim.card], (priv && priv.pocket) || {}, blockers());
     if (snap) Render.zones(view, snap.zones);
@@ -421,7 +480,7 @@ const Game = (() => {
     if (clickMarker) {
       clickMarker.t += dt;
       const p = toScreen(clickMarker.x, clickMarker.y);
-      ctx.strokeStyle = `rgba(255,255,255,${Math.max(0, 1 - clickMarker.t)})`; ctx.lineWidth = 2 * dpr;
+      ctx.strokeStyle = clickMarker.attack ? `rgba(255,70,70,${Math.max(0, 1 - clickMarker.t)})` : `rgba(255,255,255,${Math.max(0, 1 - clickMarker.t)})`; ctx.lineWidth = 2 * dpr;
       ctx.beginPath(); ctx.arc(p.x, p.y, T * (0.2 + clickMarker.t * 0.4), 0, 7); ctx.stroke();
       if (clickMarker.t > 1) clickMarker = null;
     }
@@ -444,11 +503,14 @@ const Game = (() => {
     // Hero chờ hồi sinh: đếm ngược ở fountain
     for (const [team, h] of Object.entries(heroes)) {
       if (h.alive) continue;
-      const f = C.fountainOf(team), s = toScreen(f.x, f.y);
+      const f = M.fountainOf(team), s = toScreen(f.x, f.y);
       ctx.font = `bold ${Math.round(T * 0.55)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.lineWidth = 3; ctx.strokeStyle = '#000';
-      const txt = `${HEROES[h.type].icon} ${h.rs}s`;
-      ctx.strokeText(txt, s.x, s.y); ctx.fillStyle = '#fff'; ctx.fillText(txt, s.x, s.y);
+      const txt = `${h.rs}s`;
+      Render.icon(ctx, 'skull', '💀', s.x - T * 0.55, s.y, T * 0.6);
+      ctx.textAlign = 'left';
+      ctx.strokeText(txt, s.x - T * 0.15, s.y); ctx.fillStyle = '#fff'; ctx.fillText(txt, s.x - T * 0.15, s.y);
+      ctx.textAlign = 'center';
     }
     // dấu đánh dấu (Godk)
     for (const h of Object.values(heroes)) {
@@ -456,8 +518,7 @@ const Game = (() => {
       const p = posOf(h.mark.id);
       if (!p) continue;
       const s = toScreen(p.x, p.y - 0.9);
-      ctx.font = `${Math.round(T * 0.55)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('🎯', s.x, s.y + Math.sin(clock * 5) * T * 0.05);
+      Render.icon(ctx, 'st_mark', '🎯', s.x, s.y + Math.sin(clock * 5) * T * 0.05, T * 0.55);
     }
 
     Render.effects(view, dt);
@@ -479,7 +540,7 @@ const Game = (() => {
     const scale = h.giant ? 1.35 : 1;
     if (h.haste) { ctx.fillStyle = 'rgba(180,240,255,0.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + T * 0.3, T * 0.7, T * 0.25, 0, 0, 7); ctx.fill(); }
     if (h.giant) { ctx.fillStyle = `rgba(255,176,46,${0.18 + Math.sin(clock * 6) * 0.06})`; ctx.beginPath(); ctx.arc(p.x, p.y - T * 0.3, T * 1.1, 0, 7); ctx.fill(); }
-    Sprites.drawHero(ctx, p.x, p.y, T, h.type, team, facing, clock, h.mv, scale, anims['hero_' + team]);
+    Sprites.drawHero(ctx, p.x, p.y, T, h.type, team, facing, clock, h.mv, scale, anims['hero_' + team], MAPS.heroSkin(M.id, h.type));
     if (h.heal) {
       ctx.fillStyle = '#5dff7a'; ctx.font = `bold ${Math.round(T * 0.4)}px sans-serif`; ctx.textAlign = 'center';
       for (let i = 0; i < 3; i++) {
@@ -500,8 +561,8 @@ const Game = (() => {
     ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(T * 0.26)}px sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(h.lv, p.x - T * 0.78, top + T * 0.06);
-    ctx.font = `${Math.round(T * 0.32)}px sans-serif`;
-    ctx.fillText(h.ai ? '🤖' : HEROES[h.type].icon, p.x + T * 0.8, top + T * 0.05);
+    if (h.ai) Render.icon(ctx, 'robot', '🤖', p.x + T * 0.8, top + T * 0.05, T * 0.42);
+    else { ctx.font = `${Math.round(T * 0.32)}px sans-serif`; ctx.fillText(HEROES[h.type].icon, p.x + T * 0.8, top + T * 0.05); }
     Render.status({ g: ctx, T }, p.x, top - T * 0.45, h.fl);
   }
 
@@ -519,7 +580,7 @@ const Game = (() => {
     if (!hover || !inMap(hover) || !snap) return;
     if (aim && aim.kind === 'card') {
       const card = CARDS[aim.card];
-      const ok = canDeployAt(C, myTeam, card, hover.x, hover.y, (priv && priv.pocket) || {}, blockers()) && CardsUI.elixir >= card.cost;
+      const ok = canDeployAt(M, myTeam, card, hover.x, hover.y, (priv && priv.pocket) || {}, blockers()) && CardsUI.elixir >= card.cost;
       const r = card.type === 'spell' ? card.radius : UNITS[card.spawn[0][0]].radius + (card.spawn.reduce((s, x) => s + x[1], 0) > 1 ? 0.6 : 0);
       Render.aimPreview(view, hover.x, hover.y, r, ok, card.icon);
     } else if (aim && aim.kind === 'skill' && heroes[myTeam]) {
@@ -531,15 +592,31 @@ const Game = (() => {
 
   function updateHud() {
     if (!snap) return;
-    const left = Math.max(0, C.MATCH_TIME - snap.time);
+    const left = Math.max(0, M.MATCH_TIME - snap.time);
     const m = Math.floor(left / 60), s = Math.floor(left % 60);
     const timer = $('#hud-timer');
-    timer.textContent = `${m}:${String(s).padStart(2, '0')}${snap.fast ? ' ⚡' : ''}`;
-    timer.classList.toggle('urgent', left <= 60);
-    timer.classList.toggle('fast', !!snap.fast);
+    const tag = snap.phase === 'chaos' ? ' 🔥' : snap.phase === 'double' ? ' x2' : '';
+    timer.textContent = `${m}:${String(s).padStart(2, '0')}${tag}`;
+    timer.classList.toggle('urgent', snap.phase !== 'chaos' && left - (M.MATCH_TIME - M.PHASE_CHECK_AT) <= 30 && snap.phase === 'double');
+    timer.classList.toggle('fast', snap.phase === 'double');
+    timer.classList.toggle('chaos', snap.phase === 'chaos');
+    $('#game-wrap').classList.toggle('chaos', snap.phase === 'chaos');
     const alive = (team) => Object.values(towers).filter((t) => t.team === team && t.hp > 0).length;
     $('#hud-my-towers').textContent = alive(myTeam);
     $('#hud-enemy-towers').textContent = alive(C.enemyOf(myTeam));
+    // Bảng mục tiêu (hero)
+    const tp = $('#target-panel');
+    const h = myRole === 'hero' && snap.heroes[myTeam];
+    const info = h && h.alive && h.tg && targetInfo(h.tg);
+    tp.classList.toggle('show', !!info);
+    if (info) { tp.querySelector('.tp-name').textContent = info.name; tp.querySelector('.tp-bar i').style.width = Math.max(0, info.pct * 100) + '%'; }
+  }
+
+  function targetInfo(id) {
+    if (towers[id]) { const t = towers[id]; return { name: (t.kind === 'king' ? '👑 ' : '🏰 ') + I18N.t(t.kind === 'king' ? 'tower_king' : 'tower_princess'), pct: t.hp / t.maxHp }; }
+    if (id.startsWith('hero_')) { const h = heroes[id.slice(5)]; return h && { name: HEROES[h.type].icon + ' ' + HEROES[h.type].name + ' Lv' + h.lv, pct: h.hp / h.maxHp }; }
+    const u = units[id];
+    return u && { name: UNITS[u.type].icon + ' ' + UNITS[u.type].name, pct: u.hp / u.maxHp };
   }
 
   let bannerTimer = null;
@@ -554,6 +631,6 @@ const Game = (() => {
 
   return {
     start, stop, onSnap, onEvent, resize, setAim, pointerAt, heroAttack, heroSkill,
-    get team() { return myTeam; }, get aim() { return aim; }, get running() { return running; },
+    get team() { return myTeam; }, get aim() { return aim; }, get running() { return running; }, get map() { return M; },
   };
 })();

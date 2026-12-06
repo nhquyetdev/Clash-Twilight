@@ -9,6 +9,7 @@ const Home = (() => {
   let deck = loadDeck();
   let sel = null; // { from: 'deck'|'col', id }
   let tab = 'battle';
+  let mapSel = MAPS.MAPS[localStorage.getItem('rc_map')] ? localStorage.getItem('rc_map') : MAPS.DEFAULT;
 
   function loadDeck() {
     try { const d = JSON.parse(localStorage.getItem('rc_deck')); if (validDeck(d, C.DECK_SIZE)) return d; } catch (e) {}
@@ -53,15 +54,28 @@ const Home = (() => {
     drawArena();
   }
 
+  // Xem trước đấu trường đang chọn (◀ ▶ để đổi map; phòng tạo ra sẽ dùng map này)
   function drawArena() {
+    const M = MAPS.get(mapSel);
     const cv = $('#arena-preview');
     const g = cv.getContext('2d');
-    const T = cv.width / C.MAP_W;
-    cv.height = Math.round(T * C.MAP_H);
-    MapRenderer.draw(g, 0, 0, T, false, performance.now() / 1000);
-    for (const t of [...C.towerLayout('blue'), ...C.towerLayout('red')])
+    const T = cv.width / M.MAP_W;
+    const h = Math.round(T * M.MAP_H);
+    if (cv.height !== h) cv.height = h;
+    MapRenderer.draw(g, M, 0, 0, T, false, performance.now() / 1000);
+    for (const t of [...M.towerLayout('blue'), ...M.towerLayout('red')])
       Sprites.drawTower(g, t.x * T, t.y * T, T, t.kind, t.team, 1, true, true);
+    $('#arena-name').textContent = I18N.pick(M.name);
   }
+  function stepMap(d) {
+    const L = MAPS.LIST;
+    mapSel = L[(L.indexOf(mapSel) + d + L.length) % L.length];
+    localStorage.setItem('rc_map', mapSel);
+    Sfx.play('click');
+    drawArena();
+  }
+  $('#arena-prev').onclick = () => stepMap(-1);
+  $('#arena-next').onclick = () => stepMap(1);
   setInterval(() => { if (tab === 'battle' && $('#screen-home').classList.contains('active')) drawArena(); }, 120);
 
   // ---------- Tab Cards ----------
@@ -188,5 +202,5 @@ const Home = (() => {
 
   I18N.onChange(() => showTab(tab));
   Art.onReady(() => showTab(tab));
-  return { showTab, setName, renderBattle, get deck() { return deck; } };
+  return { showTab, setName, renderBattle, get deck() { return deck; }, get map() { return mapSel; } };
 })();

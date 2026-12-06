@@ -32,6 +32,7 @@ const Chat = (() => {
   el.querySelectorAll('.chat-tab').forEach((b) => (b.onclick = () => setScope(b.dataset.scope)));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') { e.preventDefault(); setScope(scope === 'all' ? 'team' : 'all'); }
+    if (e.key === 'Escape') { input.blur(); closeFns.forEach((fn) => fn()); }
     e.stopPropagation(); // không để phím chat ảnh hưởng game
   });
   el.querySelector('.chat-form').onsubmit = (e) => {
@@ -59,10 +60,12 @@ const Chat = (() => {
       li.append(tag, ' ', nm, tx);
     }
     log.appendChild(li);
+    addFns.forEach((fn) => fn(m));
     while (log.children.length > 120) log.firstChild.remove();
     log.scrollTop = log.scrollHeight;
   }
 
+  const addFns = [], closeFns = [];
   Net.on('chat', add);
   I18N.onChange(() => { I18N.apply(el); setScope(scope); });
 
@@ -70,5 +73,5 @@ const Chat = (() => {
   function focus() { input.focus(); }
   function clear() { log.innerHTML = ''; }
 
-  return { mount, focus, clear, add };
+  return { mount, focus, clear, add, onAdd: (fn) => addFns.push(fn), onClose: (fn) => closeFns.push(fn) };
 })();

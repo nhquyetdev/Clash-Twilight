@@ -12,6 +12,7 @@
   // ---------- Màn hình ----------
   function show(id) {
     current = id;
+    document.body.classList.toggle('in-match', id === 'screen-game');
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
     if (id === 'screen-room') Chat.mount($('#room-chat-host'));
     if (id === 'screen-game') Chat.mount($('#game-chat-host'));
@@ -39,6 +40,7 @@
   $('#inp-volume').oninput = (e) => { Sfx.setVolume(e.target.value); $('#vol-val').textContent = Sfx.volume + '%'; };
   $('#inp-volume').onchange = () => Sfx.play('level');
 
+  $('#game-settings').onclick = () => $('#btn-settings').click();
   $('#btn-settings').onclick = () => {
     $('#inp-name-settings').value = localStorage.getItem('rc_name') || '';
     $('#btn-leave-match').style.display = inMatch ? '' : 'none';
@@ -90,7 +92,7 @@
   $('#btn-lobby-back').onclick = () => show('screen-home');
 
   // ---------- Sảnh ----------
-  $('#btn-create').onclick = () => Net.send('room_create');
+  $('#btn-create').onclick = () => Net.send('room_create', { map: Home.map });
   $('#btn-join').onclick = () => {
     const code = $('#inp-code').value.trim().toUpperCase();
     if (code) Net.send('room_join', { code });
@@ -171,9 +173,32 @@
 
   Net.on('error', (m) => toast(I18N.t(m.key)));
 
-  // Enter khi đang chơi → focus ô chat
+  // ---------- Chat trong trận: ngăn kéo gọn + dòng tin nổi trên map ----------
+  let unread = 0;
+  const wrap = $('#game-wrap');
+  function setChatOpen(open) {
+    wrap.classList.toggle('chat-open', open);
+    if (open) { unread = 0; Chat.focus(); }
+    $('#chat-badge').textContent = unread; $('#chat-badge').classList.toggle('show', unread > 0);
+  }
+  $('#chat-toggle').onclick = () => setChatOpen(!wrap.classList.contains('chat-open'));
+  Chat.onClose(() => inMatch && setChatOpen(false));
+  Chat.onAdd((m) => {
+    if (!inMatch || wrap.classList.contains('chat-open') || m.scope === 'sys') return;
+    unread++; setChatOpen(false);
+    const d = document.createElement('div');
+    if (m.scope === 'team') d.className = 'team';
+    const b = document.createElement('b'); b.className = m.team || ''; b.textContent = m.name + ': ';
+    d.append(b, m.text);
+    const feed = $('#chat-feed');
+    feed.appendChild(d);
+    while (feed.children.length > 4) feed.firstChild.remove();
+    setTimeout(() => d.classList.add('fade'), 5000);
+    setTimeout(() => d.remove(), 6000);
+  });
+  // Enter khi đang chơi → mở chat
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && inMatch && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); Chat.focus(); }
+    if (e.key === 'Enter' && inMatch && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); setChatOpen(true); }
   });
 
   Home.showTab('battle');

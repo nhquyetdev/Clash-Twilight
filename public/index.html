@@ -9,10 +9,10 @@
 <body>
   <!-- ===== Thanh trên cùng: tên game + kết nối + ngôn ngữ ===== -->
   <header id="topbar">
-    <div class="brand"><span class="logo">🌙</span> <span id="game-title">Clash: Twilight</span></div>
+    <div class="brand"><span class="logo" data-ico="moon">🌙</span> <span id="game-title">Clash: Twilight</span></div>
     <div class="top-right">
       <span id="conn-status" class="conn off" data-i18n="conn_off"></span>
-      <button id="btn-settings" class="btn small ghost" data-i18n-title="settings">⚙</button>
+      <button id="btn-settings" class="btn small ghost" data-i18n-title="settings"><span data-ico="settings">⚙</span></button>
     </div>
   </header>
 
@@ -39,9 +39,13 @@
       <div class="home-body">
         <!-- Tab Battle -->
         <div class="tab-page" data-page="battle">
-          <div class="arena-card">
-            <canvas id="arena-preview" width="180" height="400"></canvas>
-            <div class="arena-title"><span data-i18n="arena_name"></span></div>
+          <div class="arena-row">
+            <button id="arena-prev" class="arena-arrow">◀</button>
+            <div class="arena-card">
+              <canvas id="arena-preview" width="180" height="400"></canvas>
+              <div class="arena-title"><span id="arena-name"></span></div>
+            </div>
+            <button id="arena-next" class="arena-arrow">▶</button>
           </div>
           <div class="deck-mini-wrap">
             <div class="row between"><b data-i18n="your_deck"></b><span class="muted" id="home-avg"></span></div>
@@ -61,17 +65,17 @@
         </div>
         <!-- Tab khoá -->
         <div class="tab-page locked-page" data-page="locked">
-          <div class="lock-big">🔒</div>
+          <div class="lock-big" data-ico="lock">🔒</div>
           <h2 id="locked-title"></h2>
           <p class="muted" data-i18n="coming_soon"></p>
         </div>
       </div>
       <nav class="home-nav">
-        <button data-tab="shop" class="locked"><span>🛒</span><small data-i18n="tab_shop"></small></button>
-        <button data-tab="cards"><span>🃏</span><small data-i18n="tab_cards"></small></button>
-        <button data-tab="battle" class="active"><span>⚔️</span><small data-i18n="tab_battle"></small></button>
-        <button data-tab="clan" class="locked"><span>🛡️</span><small data-i18n="tab_clan"></small></button>
-        <button data-tab="events" class="locked"><span>🏆</span><small data-i18n="tab_events"></small></button>
+        <button data-tab="shop" class="locked"><span data-ico="tab_shop">🛒</span><small data-i18n="tab_shop"></small></button>
+        <button data-tab="cards"><span data-ico="tab_cards">🃏</span><small data-i18n="tab_cards"></small></button>
+        <button data-tab="battle" class="active"><span data-ico="tab_battle">⚔️</span><small data-i18n="tab_battle"></small></button>
+        <button data-tab="clan" class="locked"><span data-ico="tab_clan">🛡️</span><small data-i18n="tab_clan"></small></button>
+        <button data-tab="events" class="locked"><span data-ico="tab_events">🏆</span><small data-i18n="tab_events"></small></button>
       </nav>
     </div>
   </section>
@@ -111,6 +115,7 @@
           <button id="btn-leave" class="btn ghost" data-i18n="leave"></button>
         </div>
         <p class="muted" data-i18n="room_hint"></p>
+        <div id="map-pick" class="map-pick"></div>
         <div class="teams">
           <div class="team team-blue">
             <h3 data-i18n="team_blue"></h3>
@@ -135,36 +140,45 @@
 
   <!-- ===== Màn 4: trận đấu ===== -->
   <section id="screen-game" class="screen">
-    <div class="game-layout">
-      <div id="game-wrap">
-        <canvas id="game-canvas"></canvas>
-        <div id="hud-top">
-          <div class="hud-towers enemy"><span data-i18n="enemy"></span> <b id="hud-enemy-towers">3</b>🏰</div>
-          <div id="hud-timer">15:00</div>
-          <div class="hud-towers mine"><span data-i18n="you"></span> <b id="hud-my-towers">3</b>🏰</div>
-        </div>
-        <div id="hud-role"></div>
-        <div id="hud-hint"></div>
-        <!-- Người thả quân: elixir + tay bài (js/cards-ui.js) -->
+    <!-- Bố cục tự đổi: màn ngang → bảng điều khiển dọc bên phải (.layout-side)
+         màn dọc / điện thoại → tay bài ở dưới như Clash Royale (.layout-bottom) -->
+    <div id="game-wrap" class="layout-bottom">
+      <canvas id="game-canvas"></canvas>
+      <div id="hud-top">
+        <div class="hud-towers enemy"><b id="hud-enemy-towers">3</b><span class="crown-ic" data-ico="crown">👑</span></div>
+        <div id="hud-timer">15:00</div>
+        <div class="hud-towers mine"><b id="hud-my-towers">3</b><span class="crown-ic" data-ico="crown">👑</span></div>
+      </div>
+      <div id="hud-role"></div>
+      <div id="hud-hint"></div>
+      <div id="chat-feed"></div>
+      <!-- Mục tiêu đang đánh (hero) -->
+      <div id="target-panel"><span class="tp-name"></span><div class="tp-bar"><i></i></div></div>
+      <!-- Bảng điều khiển: người thả quân (js/cards-ui.js) / người điều khiển hero (js/hero-ui.js) -->
+      <div id="hud-dock">
         <div id="hud-cmd" class="hud-panel">
           <div id="card-hand"></div>
-          <div id="elixir-bar"><div id="elixir-fill"></div><div id="elixir-ticks"></div><span id="elixir-text">0</span></div>
+          <div id="elixir-bar"><div id="elixir-fill"></div><div id="elixir-ticks"></div><span id="elixir-text">0</span><span id="elixir-ic" data-ico="elixir">💧</span></div>
         </div>
-        <!-- Người điều khiển hero: thanh skill (js/hero-ui.js) -->
         <div id="hud-hero" class="hud-panel"></div>
-        <div id="banner"></div>
-        <!-- Zoom / camera -->
-        <div id="zoom-ui">
-          <button id="zoom-in" class="zbtn" title="Zoom +">＋</button>
-          <input id="zoom-slider" type="range" min="100" max="280" value="100" orient="vertical">
-          <button id="zoom-out" class="zbtn" title="Zoom −">－</button>
-          <button id="zoom-fit" class="zbtn" title="Fit">⛶</button>
-          <button id="zoom-follow" class="zbtn" title="Follow (Space)">🎯</button>
-        </div>
-        <!-- Hero chết: màn xám -->
-        <div id="dead-overlay"><div>💀</div><b></b></div>
       </div>
+      <div id="banner"></div>
+      <!-- Cột nút gọn: zoom / camera / chat / cài đặt -->
+      <div id="zoom-ui">
+        <button id="zoom-in" class="zbtn" title="Zoom +" data-ico="zoom_in">＋</button>
+        <input id="zoom-slider" type="range" min="100" max="280" value="100" orient="vertical">
+        <button id="zoom-out" class="zbtn" title="Zoom −" data-ico="zoom_out">－</button>
+        <button id="zoom-fit" class="zbtn" title="Fit" data-ico="fit">⛶</button>
+        <button id="zoom-follow" class="zbtn" title="Follow (Space)" data-ico="follow">🎯</button>
+        <button id="chat-toggle" class="zbtn" title="Chat (Enter)"><span class="ci" data-ico="chat">💬</span><i id="chat-badge"></i></button>
+        <button id="game-settings" class="zbtn" title="Settings" data-ico="settings">⚙</button>
+      </div>
+      <!-- Chat dạng ngăn kéo (mở bằng 💬 hoặc Enter) -->
       <div class="card chat-card" id="game-chat-host"></div>
+      <!-- Cửa hàng item của hero (js/hero-ui.js) — mua ở đâu cũng được -->
+      <div id="shop-panel" class="card"></div>
+      <!-- Hero chết: màn xám -->
+      <div id="dead-overlay"><div data-ico="skull">💀</div><b></b></div>
     </div>
   </section>
 
@@ -197,7 +211,7 @@
         <span><span data-i18n="volume"></span> <b id="vol-val"></b></span>
         <input id="inp-volume" type="range" min="0" max="100">
       </label>
-      <button id="btn-leave-match" class="btn" data-i18n="leave_match" style="display:none"></button>
+      <button id="btn-leave-match" class="btn" style="display:none"><span class="ico-inline" data-ico="flag">🏳</span> <span data-i18n="leave_match"></span></button>
       <button id="btn-settings-close" class="btn primary" data-i18n="close"></button>
     </div>
   </div>
@@ -208,6 +222,8 @@
   <script src="/shared/config.js"></script>
   <script src="/shared/heroes.js"></script>
   <script src="/shared/cards.js"></script>
+  <script src="/shared/maps.js"></script>
+  <script src="/shared/items.js"></script>
   <script src="js/i18n.js"></script>
   <script src="js/sfx.js"></script>
   <script src="js/net.js"></script>
