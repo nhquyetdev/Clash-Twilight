@@ -14,8 +14,8 @@ function createUnit(match, type, team, x, y, overrides = {}) {
     radius: d.radius, air: d.air || false, isBuilding: !!d.building,
     targets: d.targets, hitsAir: d.targets === 'all', splash: d.splash || 0, projectile: d.projectile,
     st: K.newStatus(), atkCd: 0.3, target: null, facing: team === 'blue' ? -1 : 1,
-    born: match.time, deploying: true, readyAt: match.time + C.DEPLOY_DELAY,
-    lastAttacker: null, lastHitAt: -99, invisible: false, dead: false,
+    born: match.time, deploying: true, readyAt: match.time + match.map.DEPLOY_DELAY,
+    lastAttacker: null, lastHitAt: -99, invisible: false, dead: false, laneX: x,
     ...overrides,
   };
   if (d.building) u.decay = u.maxHp / d.lifetime;
@@ -23,17 +23,26 @@ function createUnit(match, type, team, x, y, overrides = {}) {
   return u;
 }
 
-// Tower/công trình địch gần nhất (đích hành quân mặc định)
+// Đích hành quân: lính thả bên nào đi LÀN bên đó (trái/phải theo vị trí thả).
+//   - Có công trình địch (vd. Arrow Tower) trong tầm nhìn → đánh nó trước
+//   - Nhà phụ cùng làn còn → đánh nhà phụ đó; vỡ rồi → đánh nhà chính (không đổi sang làn kia)
 function marchTarget(match, u) {
-  let best = null, bd = 1e9;
+  const M = match.map;
+  let best = null, bd = M.UNIT_SIGHT;
   for (const e of match.ents) {
-    if (e.team === u.team || !K.alive(e) || !(e.kind === 'tower' || e.isBuilding)) continue;
-    // lính đi bộ ưu tiên đi theo làn mình đang đứng
-    let d = K.dist(u, e);
-    if (!u.air && e.kind === 'tower' && e.id.endsWith('_king')) d += 4;
+    if (e.team === u.team || !K.alive(e) || !e.isBuilding || e.kind === 'tower') continue;
+    const d = K.dist(u, e);
     if (d < bd) { bd = d; best = e; }
   }
-  return best;
+  if (best) return best;
+  const left = (u.laneX != null ? u.laneX : u.x) < M.MAP_W / 2;
+  let princess = null, king = null;
+  for (const tw of match.towers) {
+    if (tw.team === u.team || !K.alive(tw)) continue;
+    if (tw.tkind === 'king') king = tw;
+    else if ((tw.x < M.MAP_W / 2) === left) princess = tw;
+  }
+  return princess || king;
 }
 
 function updateUnit(match, u, dt) {
@@ -64,8 +73,8 @@ function updateUnit(match, u, dt) {
     const f = u.st.fearFrom;
     const away = { x: u.x + (u.x - f.x) * 3, y: u.y + (u.y - f.y) * 3 };
     const ox = u.x, oy = u.y;
-    K.moveToward(u, away, u.speed * sm * dt);
-    if (!u.air && !K.walkable(u.x, u.y)) { u.x = ox; u.y = oy; }
+    K.moveToward(u, away, u.speed * sm * dt, match.map);
+    if (!u.air && !match.map.walkable(u.x, u.y)) { u.x = ox; u.y = oy; }
     return;
   }
 
@@ -80,11 +89,11 @@ function updateUnit(match, u, dt) {
   } else {
     const cur = u.target;
     const isB = cur && (cur.kind === 'tower' || cur.isBuilding);
-    if (cur && K.canHit(u, cur) && (isB || K.edgeDist(u, cur) <= C.UNIT_SIGHT + 1.5)) tgt = cur;
+    if (cur && K.canHit(u, cur) && (isB || K.edgeDist(u, cur) <= match.map.UNIT_SIGHT + 1.5)) tgt = cur;
     if (!tgt) {
       tgt = u.targets === 'buildings'
         ? marchTarget(match, u)
-        : K.nearest(match, u, Math.max(C.UNIT_SIGHT, u.range), (e) => K.canHit(u, e));
+        : K.nearest(match, u, Math.max(match.map.UNIT_SIGHT, u.range), (e) => K.canHit(u, e));
     }
   }
   u.target = tgt;
@@ -102,7 +111,7 @@ function updateUnit(match, u, dt) {
   if (u.speed <= 0) return;
   const dest = tgt || marchTarget(match, u);
   if (!dest) return;
-  K.moveToward(u, dest, u.speed * sm * dt);
+  K.moveToward(u, dest, u.speed * sm * dt, match.map);
 }
 
 // Đẩy các quân không chồng lên nhau (cùng tầng: đất với đất, bay với bay)
@@ -120,8 +129,8 @@ function separate(match) {
       const d = Math.sqrt(d2), push = (min - d) / 2;
       const nx = dx / d, ny = dy / d;
       const wa = a.kind === 'hero' ? 0.3 : 1, wb = b.kind === 'hero' ? 0.3 : 1;
-      nudge(a, -nx * push * wa, -ny * push * wa);
-      nudge(b, nx * push * wb, ny * push * wb);
+      nudge(a, -nx * push * wa, -ny * push * wa, match.map);
+      nudge(b, nx * push * wb, ny * push * wb, match.map);
     }
     // không đè lên tower
     if (!a.air) for (const tw of match.towers) {
@@ -130,15 +139,15 @@ function separate(match) {
       if (d < r && d > 1e-6) {
         // đẩy ra + trượt vòng quanh tower (để đi từ fountain vòng qua nhà chính không bị kẹt)
         const nx = dx / d, ny = dy / d, side = Math.abs(dx) > 0.05 ? Math.sign(dx) : (a.team === 'blue' ? 1 : -1);
-        nudge(a, nx * (r - d) + side * Math.abs(ny) * 0.12, ny * (r - d));
+        nudge(a, nx * (r - d) + side * Math.abs(ny) * 0.12, ny * (r - d), match.map);
       }
     }
   }
 }
-function nudge(e, dx, dy) {
-  const nx = Math.max(0.4, Math.min(C.MAP_W - 0.4, e.x + dx));
-  const ny = Math.max(0.4, Math.min(C.MAP_H - 0.4, e.y + dy));
-  if (!e.air && !K.walkable(nx, ny)) return;
+function nudge(e, dx, dy, M) {
+  const nx = Math.max(0.4, Math.min(M.MAP_W - 0.4, e.x + dx));
+  const ny = Math.max(0.4, Math.min(M.MAP_H - 0.4, e.y + dy));
+  if (!e.air && !M.walkable(nx, ny)) return;
   e.x = nx; e.y = ny;
 }
 

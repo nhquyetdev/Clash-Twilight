@@ -5,6 +5,7 @@
 //   - hero logic: server/heroes.js | lính: server/units.js | hàm chung: server/combat.js
 // ============================================================
 const C = require('../shared/config');
+const Maps = require('../shared/maps');
 const H = require('../shared/heroes');
 const { UNITS, CARDS, DEFAULT_DECK, validDeck, canDeployAt, deployBlockers } = require('../shared/cards');
 const K = require('./combat');
@@ -21,7 +22,9 @@ function shuffle(a) {
 
 class Match {
   // slots: { blue_cmd: playerId, blue_hero?: playerId, ... }  heroTypes: { blue: 'alpha'|null, red: ... }
-  constructor({ slots, heroTypes = {}, decks = {}, onSnapshot, onEvent, onEnd }) {
+  constructor({ slots, heroTypes = {}, decks = {}, mapId, onSnapshot, onEvent, onEnd }) {
+    this.map = Maps.get(mapId); // hình học + luật riêng của map (kế thừa shared/config.js)
+    const M = this.map;
     this.slots = slots;
     this.onSnapshot = onSnapshot;
     this.onEvent = onEvent;
@@ -31,9 +34,9 @@ class Match {
     this.nextId = 1;
     this.ents = [];
     this.zones = [];
-    this.fastPace = false;
+    this.phase = 'normal'; // normal → double → chaos (xem shared/config.js)
 
-    this.towers = [...C.towerLayout('blue'), ...C.towerLayout('red')].map((t) => {
+    this.towers = [...M.towerLayout('blue'), ...M.towerLayout('red')].map((t) => {
       const s = C.TOWER_STATS[t.kind];
       const e = {
         id: t.uid, kind: 'tower', tkind: t.kind, team: t.team, x: t.x, y: t.y,
@@ -50,7 +53,7 @@ class Match {
     for (const team of ['blue', 'red']) {
       this.stats[team] = { elixir: 0, deployed: 0, towerDmg: 0, heroDmg: 0, unitKills: 0, heroKills: 0, heroDeaths: 0, towersDestroyed: 0 };
       const deck = shuffle(validDeck(decks[team], C.DECK_SIZE) ? decks[team] : DEFAULT_DECK);
-      this.teams[team] = { elixir: C.ELIXIR_START, hand: deck.slice(0, C.HAND_SIZE), queue: deck.slice(C.HAND_SIZE) };
+      this.teams[team] = { elixir: this.map.ELIXIR_START, hand: deck.slice(0, C.HAND_SIZE), queue: deck.slice(C.HAND_SIZE), nextDeployAt: 0 };
     }
 
     this.heroes = {};
@@ -64,13 +67,14 @@ class Match {
   }
 
   // Hero hồi sinh ở fountain
-  spawnPoint(team) { return C.fountainOf(team); }
+  spawnPoint(team) { return this.map.fountainOf(team); }
   byId(id) { return this.ents.find((e) => e.id === id); }
   event(ev) { this.onEvent(ev); }
 
   initInfo() {
     return {
-      matchTime: C.MATCH_TIME,
+      map: this.map.id,
+      matchTime: this.map.MATCH_TIME,
       heroes: { blue: this.heroes.blue.type, red: this.heroes.red.type },
       heroAI: { blue: this.heroes.blue.ai, red: this.heroes.red.ai },
       slots: this.slots,
@@ -95,20 +99,22 @@ class Match {
     this.time += dt;
     const t = this.time;
 
-    // Tăng tốc sau 6 phút
-    if (!this.fastPace && t >= C.FAST_PACE_AT) { this.fastPace = true; this.event({ e: 'fast_pace' }); }
-    const rate = C.ELIXIR_PER_SEC * (this.fastPace ? C.FAST_ELIXIR_MULT : 1);
-    for (const tm of Object.values(this.teams)) tm.elixir = Math.min(C.ELIXIR_MAX, tm.elixir + rate * dt);
-
-    // Level hero theo thời gian
-    const lv = Math.min(C.HERO_MAX_LEVEL, 1 + Math.floor(t / C.HERO_LEVEL_EVERY));
-    for (const h of Object.values(this.heroes)) {
-      if (h.lv !== lv) {
-        Heroes.setLevel(this, h, lv);
-        this.event({ e: 'levelup', team: h.team, level: lv, ult: H.ULT_LEVELS.includes(lv) });
-      }
-      Heroes.updateHero(this, h, dt);
+    const M = this.map;
+    // ----- Giai đoạn trận -----
+    if (this.phase === 'normal' && t >= M.PHASE_DOUBLE_AT) { this.phase = 'double'; this.event({ e: 'phase', phase: 'double' }); }
+    if (this.phase === 'double' && t >= M.PHASE_CHECK_AT) {
+      const b = this.towerSummary('blue'), r = this.towerSummary('red');
+      if (b.alive !== r.alive) return this.finish(b.alive > r.alive ? 'blue' : 'red', 'towers');
+      this.phase = 'chaos';
+      this.event({ e: 'phase', phase: 'chaos' });
     }
+    // ----- Elixir -----
+    for (const tm of Object.values(this.teams)) {
+      if (this.phase === 'chaos') tm.elixir = M.ELIXIR_MAX; // chaos: luôn đầy
+      else tm.elixir = Math.min(M.ELIXIR_MAX, tm.elixir + M.ELIXIR_PER_SEC * (this.phase === 'double' ? M.ELIXIR_DOUBLE_MULT : 1) * dt);
+    }
+
+    for (const h of Object.values(this.heroes)) Heroes.updateHero(this, h, dt);
 
     for (const e of this.ents) if (e.kind === 'unit' && K.alive(e)) Units.updateUnit(this, e, dt);
     for (const tw of this.towers) this.updateTower(tw, dt);
@@ -175,25 +181,48 @@ class Match {
       e.dead = true;
       this.event({ e: 'tower_down', id: e.id, team: e.team });
       for (const tw of this.towers) if (tw.team === e.team && tw.tkind === 'king') tw.active = true;
+      // cả đội hưởng XP + vàng phá nhà
+      const hh = this.heroes[enemy];
+      Heroes.gainXp(this, hh, this.map.XP_TOWER, 'tower');
+      Heroes.gainGold(hh, this.map.GOLD_TOWER);
+      this.event({ e: 'reward', team: enemy, xp: this.map.XP_TOWER, gold: this.map.GOLD_TOWER, src: 'tower' });
       return;
     }
     if (e.kind === 'hero') {
       this.stats[e.team].heroDeaths++;
       this.stats[enemy].heroKills++;
+      this.awardKill(e, src, this.map.XP_HERO_KILL + this.map.XP_HERO_KILL_PER_LV * e.lv, this.map.GOLD_HERO_KILL);
       e.dead = true; e.cmd = null;
-      e.respawnIn = C.respawnTime(e.lv, this.time);
+      e.respawnIn = this.map.respawnTime(e.lv, this.time);
       this.event({ e: 'hero_down', team: e.team, respawnIn: e.respawnIn });
       return;
     }
     e.dead = true;
     if (src) this.stats[enemy].unitKills++;
     const d = UNITS[e.type];
+    if (!e.noXp) this.awardKill(e, src, (d.elixirValue || 1) * this.map.XP_PER_ELIXIR, (d.elixirValue || 1) * this.map.GOLD_PER_ELIXIR);
     if (d.deathAoe) { // Bomb nổ
       for (const v of K.enemiesInRadius(this, e.team, e.x, e.y, d.deathAoe.radius, { noAir: true, includeInvisible: true }))
         this.damage(v, d.deathAoe.dmg, e, { towerMult: d.deathAoe.towerMult });
       this.event({ e: 'boom', x: r2(e.x), y: r2(e.y), r: d.deathAoe.radius });
     }
     this.event({ e: 'unit_down', id: e.id });
+  }
+
+  // Phần thưởng khi hạ địch (XP + vàng): hero ra đòn cuối nhận đủ;
+  // hero cùng đội đứng gần (XP_SHARE_RADIUS) nhận XP_SHARE / GOLD_SHARE phần.
+  awardKill(victim, src, xp, gold) {
+    const team = C.enemyOf(victim.team), M = this.map;
+    for (const h of Object.values(this.heroes)) {
+      if (h.team !== team || h.dead) continue;
+      let kx = 0, kg = 0;
+      if (src === h) { kx = xp; kg = gold; }
+      else if (K.dist(h, victim) <= M.XP_SHARE_RADIUS) { kx = xp * M.XP_SHARE; kg = gold * M.GOLD_SHARE; }
+      if (!kx) continue;
+      Heroes.gainXp(this, h, kx);
+      Heroes.gainGold(h, kg);
+      if (kg >= 4) this.event({ e: 'reward', team, xp: Math.round(kx), gold: Math.round(kg), x: r2(victim.x), y: r2(victim.y), src: src === h ? 'kill' : 'share' });
+    }
   }
 
   // ---------------- Vùng (phép, skill) ----------------
@@ -244,10 +273,12 @@ class Match {
     const x = +m.x, y = +m.y;
     if (!card || !tm.hand.includes(m.card) || !isFinite(x) || !isFinite(y)) return;
     if (tm.elixir < card.cost) return this.event({ e: 'deny', team, reason: 'elixir' });
-    if (!canDeployAt(C, team, card, x, y, this.enemyPrincessDown(team), deployBlockers(C, this.towers)))
+    if (this.phase === 'chaos' && this.time < tm.nextDeployAt) return this.event({ e: 'deny', team, reason: 'cooldown' });
+    if (!canDeployAt(this.map, team, card, x, y, this.enemyPrincessDown(team), deployBlockers(this.map, this.towers)))
       return this.event({ e: 'deny', team, reason: 'zone' });
 
     tm.elixir -= card.cost;
+    if (this.phase === 'chaos') tm.nextDeployAt = this.time + this.map.CHAOS_DEPLOY_CD;
     this.stats[team].elixir += card.cost;
     this.stats[team].deployed++;
     const i = tm.hand.indexOf(m.card);
@@ -265,7 +296,7 @@ class Match {
         for (let k = 0; k < n; k++) {
           const a = (k / Math.max(1, n)) * Math.PI * 2, rr = n > 1 ? 0.45 + 0.15 * (k % 2) : 0;
           let ux = x + Math.cos(a) * rr, uy = y + Math.sin(a) * rr;
-          if (!UNITS[type].air && !K.walkable(ux, uy)) { ux = x; uy = y; }
+          if (!UNITS[type].air && !this.map.walkable(ux, uy)) { ux = x; uy = y; }
           Units.createUnit(this, type, team, ux, uy);
         }
       }
@@ -304,10 +335,13 @@ class Match {
   checkEnd() {
     const b = this.towerSummary('blue'), r = this.towerSummary('red');
     let winner = null, reason = null;
-    if (b.kingDown || r.kingDown) {
+    if (b.kingDown || r.kingDown) {           // nhà chính vỡ = thua
       winner = b.kingDown && r.kingDown ? 'draw' : b.kingDown ? 'red' : 'blue';
       reason = 'king';
-    } else if (this.time >= C.MATCH_TIME) {
+    } else if (this.phase === 'chaos' && this.map.CHAOS_SUDDEN_DEATH && b.alive !== r.alive) {
+      winner = b.alive > r.alive ? 'blue' : 'red'; // chaos: phá được 1 nhà là thắng
+      reason = 'chaos';
+    } else if (this.time >= this.map.MATCH_TIME) {
       reason = 'time';
       if (b.alive !== r.alive) winner = b.alive > r.alive ? 'blue' : 'red';
       else if (Math.abs(b.hpPct - r.hpPct) > 0.001) winner = b.hpPct > r.hpPct ? 'blue' : 'red';
@@ -341,6 +375,7 @@ class Match {
     const t = this.time;
     const hero = (h) => ({
       type: h.type, x: r2(h.x), y: r2(h.y), hp: Math.ceil(h.hp), maxHp: h.maxHp, lv: h.lv,
+      gold: Math.floor(h.gold), items: h.items, xp: Math.floor(h.xp), xpNeed: h.lv >= this.map.HERO_MAX_LEVEL ? 0 : this.map.xpNeed(h.lv),
       atk: Math.round(h.atk), def: h.def, as: r2(h.as),
       alive: !h.dead, rs: h.dead ? Math.ceil(h.respawnIn) : 0, ai: h.ai, mv: h.moving, f: h.facing,
       sk: h.sk, pts: Heroes.pointsLeft(h),
@@ -353,7 +388,7 @@ class Match {
       cast: h.cmd && h.cmd.type === 'cast' ? h.cmd.slot : null,
     });
     return {
-      time: r2(t), fast: this.fastPace,
+      time: r2(t), phase: this.phase, fast: this.phase !== 'normal',
       towers: this.towers.map((tw) => [tw.id, Math.ceil(Math.max(0, tw.hp)), tw.active ? 1 : 0, this.flags(tw)]),
       heroes: { blue: hero(this.heroes.blue), red: hero(this.heroes.red) },
       elixir: { blue: r2(this.teams.blue.elixir), red: r2(this.teams.red.elixir) },
@@ -367,7 +402,7 @@ class Match {
   privateFor(slot) {
     if (C.roleOfSlot(slot) !== 'cmd') return null;
     const team = C.teamOfSlot(slot), tm = this.teams[team];
-    return { hand: tm.hand, next: tm.queue[0], pocket: this.enemyPrincessDown(team) };
+    return { hand: tm.hand, next: tm.queue[0], pocket: this.enemyPrincessDown(team), cd: r2(Math.max(0, tm.nextDeployAt - this.time)) };
   }
 }
 

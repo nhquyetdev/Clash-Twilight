@@ -4,7 +4,7 @@
 //
 // Chỉ số chính: hp (máu), atk (công), def (thủ), as (tốc đánh = số đòn / giây)
 // Sát thương nhận = dmg * 100 / (100 + def)   (pen = % thủ bị bỏ qua, chỉ Winter có)
-// Mỗi level cộng "grow". Từ level 16 trở đi cộng grow × POST15_MULT (tăng mạnh).
+// Mỗi level cộng "grow". (POST15_MULT chỉ dùng nếu nâng level tối đa lên trên 15.) Item cộng thêm: shared/items.js
 //
 // Skill: mỗi level hero = 1 điểm kỹ năng để nâng S1/S2 (tối đa SKILL_MAX_LV).
 //        Ult tự lên level ở level hero 5 → 10 → 15 (ult lv 1/2/3).
@@ -16,7 +16,7 @@
 (function (root) {
   const H = {
     POST15_MULT: 2.5,
-    SKILL_MAX_LV: 8,
+    SKILL_MAX_LV: 6,          // level 15 có 12 điểm (15 − 3 cấp ult) → nâng đủ 2 skill
     ULT_LEVELS: [5, 10, 15],
     DEF_K: 100,
 

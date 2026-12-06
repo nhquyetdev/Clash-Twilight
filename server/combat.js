@@ -76,22 +76,23 @@ function enemiesInRadius(match, team, x, y, r, opts = {}) {
 }
 
 // Ô hợp lệ cho quân đi bộ (không đứng giữa sông trừ khi trên cầu)
-function walkable(x, y) {
-  return !(C.inRiver(y) && !C.onBridge(x));
+function walkable(x, y, M = C) {
+  return M.walkable(x, y);
 }
 
 // Di chuyển tới đích; quân đi bộ phải qua cầu gần nhất. Trả về true nếu đã tới.
-function moveToward(e, dest, step) {
+// M = map của trận (shared/maps.js), mặc định map 1.
+function moveToward(e, dest, step, M = C) {
   let wp = dest;
   if (!e.air) {
-    const sideE = C.sideOf(e.y), sideD = C.sideOf(dest.y);
-    if (sideE !== sideD || (sideE === 'river' && !C.onBridge(e.x))) {
-      const bridge = C.BRIDGES.reduce((a, b) =>
+    const sideE = M.sideOf(e.y), sideD = M.sideOf(dest.y);
+    if (sideE !== sideD || (sideE === 'river' && !M.onBridge(e.x))) {
+      const bridge = M.BRIDGES.reduce((a, b) =>
         Math.abs(b.x - e.x) + Math.abs(b.x - dest.x) < Math.abs(a.x - e.x) + Math.abs(a.x - dest.x) ? b : a);
       if (sideE !== 'river' && Math.abs(e.x - bridge.x) > 0.35) {
-        wp = { x: bridge.x, y: sideE === 'blue' ? C.RIVER_Y1 + 0.4 : C.RIVER_Y0 - 0.4 };
+        wp = { x: bridge.x, y: sideE === 'blue' ? M.RIVER_Y1 + 0.4 : M.RIVER_Y0 - 0.4 };
       } else if (sideD !== 'river') {
-        wp = { x: bridge.x, y: sideD === 'blue' ? C.RIVER_Y1 + 0.5 : C.RIVER_Y0 - 0.5 };
+        wp = { x: bridge.x, y: sideD === 'blue' ? M.RIVER_Y1 + 0.5 : M.RIVER_Y0 - 0.5 };
       }
     }
   }
@@ -101,21 +102,21 @@ function moveToward(e, dest, step) {
   const nx = e.x + ((wp.x - e.x) / d) * step;
   const ny = e.y + ((wp.y - e.y) / d) * step;
   if (Math.abs(wp.x - e.x) > 0.05) e.facing = wp.x < e.x ? -1 : 1;
-  e.x = Math.max(0.4, Math.min(C.MAP_W - 0.4, nx));
-  e.y = Math.max(0.4, Math.min(C.MAP_H - 0.4, ny));
+  e.x = Math.max(0.4, Math.min(M.MAP_W - 0.4, nx));
+  e.y = Math.max(0.4, Math.min(M.MAP_H - 0.4, ny));
   return false;
 }
 
 // Điểm hạ cánh hợp lệ khi lướt/nhảy theo đường thẳng
-function landingPoint(from, to) {
+function landingPoint(from, to, M = C) {
   const d = dist(from, to);
   const steps = Math.max(1, Math.ceil(d / 0.1));
   let last = { x: from.x, y: from.y };
   for (let i = 1; i <= steps; i++) {
     const p = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps };
-    p.x = Math.max(0.4, Math.min(C.MAP_W - 0.4, p.x));
-    p.y = Math.max(0.4, Math.min(C.MAP_H - 0.4, p.y));
-    if (walkable(p.x, p.y)) last = p;
+    p.x = Math.max(0.4, Math.min(M.MAP_W - 0.4, p.x));
+    p.y = Math.max(0.4, Math.min(M.MAP_H - 0.4, p.y));
+    if (M.walkable(p.x, p.y)) last = p;
   }
   return last;
 }

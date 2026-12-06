@@ -10,8 +10,7 @@
 
   const C = {
     GAME_NAME: 'Clash: Twilight',
-    VERSION: '0.3.1',
-    PIXEL_ART: true,        // ảnh nhân vật là pixel art → vẽ sắc nét (không làm mờ)
+    VERSION: '0.6.0',
 
     // ---------- Mạng ----------
     TICK_RATE: 20,          // server mô phỏng 20 lần/giây
@@ -24,10 +23,20 @@
     START_COUNTDOWN: 3,
 
     // ---------- Trận ----------
-    MATCH_TIME: 15 * 60,    // 15 phút
-    OVERTIME_NOTE: 'Hết giờ: đội còn nhiều nhà hơn thắng; hoà nhà thì so % máu nhà',
+    // Trận 5 phút:
+    //   0:00–2:00  bình thường (elixir x1)
+    //   2:00–4:00  elixir x2
+    //   4:00       đội còn nhiều nhà hơn THẮNG. Hoà → vào CHAOS
+    //   4:00–5:00  CHAOS: elixir luôn đầy, thả quân chỉ bị hồi 2.5s. Phá được 1 nhà là thắng ngay (sudden death)
+    //   5:00       vẫn hoà → so % máu nhà, bằng nữa thì hoà
+    //   Bất cứ lúc nào: nhà chính (king) vỡ = THUA
+    PHASE_DOUBLE_AT: 2 * 60,
+    PHASE_CHECK_AT: 4 * 60,
+    MATCH_TIME: 5 * 60,
+    CHAOS_DEPLOY_CD: 2.5,   // giây hồi giữa 2 lần thả ở chaos
+    CHAOS_SUDDEN_DEATH: true,
 
-    // ---------- Map ----------
+    // ---------- Map mặc định (map 1). Các map khác: shared/maps.js ----------
     MAP_W, MAP_H,
     RIVER_Y0: 19,           // sông từ y=19 đến y=21 (2 ô) — giữa map
     RIVER_Y1: 21,
@@ -48,27 +57,45 @@
     },
 
     // ---------- Elixir (người thả quân) ----------
-    ELIXIR_MAX: 20,
-    ELIXIR_START: 7,
-    ELIXIR_PER_SEC: 1 / 2.8,
+    ELIXIR_MAX: 10,
+    ELIXIR_START: 5,
+    ELIXIR_PER_SEC: 1 / 2.8,  // giai đoạn x2: nhân ELIXIR_DOUBLE_MULT
+    ELIXIR_DOUBLE_MULT: 2,
     HAND_SIZE: 4,
     DECK_SIZE: 8,
     DEPLOY_DELAY: 0.8,      // lính xuất hiện sau 0.8s mới hoạt động
 
-    // ---------- Tăng tốc sau 6 phút ----------
-    FAST_PACE_AT: 6 * 60,
-    FAST_ELIXIR_MULT: 2,    // elixir hồi x2
 
     // ---------- Hero (chỉ số chi tiết ở shared/heroes.js) ----------
-    HERO_MAX_LEVEL: 20,
-    HERO_LEVEL_EVERY: 30,   // +1 level mỗi 30s → level 20 ở ~9.5 phút
+    HERO_MAX_LEVEL: 15,     // ult lên cấp ở level 5 / 10 / 15 (shared/heroes.js → ULT_LEVELS)
+    // ---------- Kinh nghiệm (XP) hero ----------
+    // XP cần để lên level kế = XP_BASE + XP_PER_LV × (level − 1)  → tổng ~1940 XP để lên level 15
+    // Nguồn XP: thụ động (chậm) + hạ lính / tướng / nhà.
+    //   Thả quân liên tục + phá nhà → level 15 khoảng phút 4. Không phá nhà nào → khoảng level 11–13.
+    XP_BASE: 80,
+    XP_PER_LV: 9,
+    XP_PASSIVE: 3.5,        // XP / giây
+    XP_PER_ELIXIR: 20,      // hạ lính: XP = giá trị elixir của con lính × số này
+    XP_HERO_KILL: 100,      // hạ tướng địch: + XP_HERO_KILL_PER_LV × level của nó
+    XP_HERO_KILL_PER_LV: 15,
+    XP_TOWER: 350,          // đội phá được nhà phụ → hero của đội nhận (dù ở đâu)
+    XP_SHARE_RADIUS: 7,     // địch chết gần hero (không phải hero hạ) → hero vẫn nhận XP_SHARE phần
+    XP_SHARE: 0.7,
+    // ---------- Vàng (mua item — shared/items.js) ----------
+    // Nguồn giống XP: thụ động + hạ lính (theo giá elixir) / tướng / nhà, địch chết gần hero → nhận GOLD_SHARE phần
+    GOLD_START: 0,
+    GOLD_PASSIVE: 1.5,      // vàng / giây
+    GOLD_PER_ELIXIR: 16,
+    GOLD_HERO_KILL: 150,
+    GOLD_TOWER: 350,        // đội phá được nhà phụ → hero của đội nhận
+    GOLD_SHARE: 0.7,
     // Thời gian hồi sinh = BASE + PER_LV × (level-1) + PER_MIN × số phút đã chơi  (tối đa MAX)
-    // vd: đầu trận 4s • level 10 phút 5 ≈ 13s • level 20 phút 10 ≈ 25s
-    HERO_RESPAWN_BASE: 4,
-    HERO_RESPAWN_PER_LV: 0.6,
-    HERO_RESPAWN_PER_MIN: 0.9,
-    HERO_RESPAWN_MAX: 30,
-    HERO_AI_PUSH_LEVEL: 5,  // AI bắt đầu đánh nhà từ level này
+    // vd: đầu trận 3s • level 10 phút 2 ≈ 10.5s • level 20 phút 4 ≈ 18.5s
+    HERO_RESPAWN_BASE: 3,
+    HERO_RESPAWN_PER_LV: 0.5,
+    HERO_RESPAWN_PER_MIN: 1.5,
+    HERO_RESPAWN_MAX: 20,
+    HERO_AI_RETREAT: 0.25,  // AI về fountain khi máu dưới 25%, hồi đầy mới đi tiếp
 
     // ---------- Fountain (sau nhà chính — hero hồi sinh ở đây) ----------
     // Đặt xa nhà chính: lùi về hồi máu được nhưng KHÔNG thủ nhà từ fountain được.
@@ -92,27 +119,37 @@
   C.roleOfSlot = (slot) => (slot ? slot.split('_')[1] : null);
   C.enemyOf = (team) => (team === 'blue' ? 'red' : 'blue');
 
-  // Lật toạ độ cho đội RED (xoay 180°)
-  C.mirror = (x, y) => ({ x: MAP_W - x, y: MAP_H - y });
+  // ----- Hình học map -----
+  // Viết bằng function + `this` để mỗi map (shared/maps.js) kế thừa C và tự đổi kích thước/vị trí.
+  // Gọi qua map của trận: M.mirror(...), M.towerLayout(...). Gọi C.xxx = map mặc định.
 
-  C.towerLayout = (team) =>
-    C.TOWERS.map((t) => {
-      const p = team === 'blue' ? { x: t.x, y: t.y } : C.mirror(t.x, t.y);
+  // Lật toạ độ cho đội RED (xoay 180°)
+  C.mirror = function (x, y) { return { x: this.MAP_W - x, y: this.MAP_H - y }; };
+
+  C.towerLayout = function (team) {
+    return this.TOWERS.map((t) => {
+      const p = team === 'blue' ? { x: t.x, y: t.y } : this.mirror(t.x, t.y);
       return { ...t, team, uid: team + '_' + t.id, x: p.x, y: p.y };
     });
+  };
 
-  C.fountainOf = (team) => (team === 'blue' ? { x: C.FOUNTAIN.x, y: C.FOUNTAIN.y } : C.mirror(C.FOUNTAIN.x, C.FOUNTAIN.y));
+  C.fountainOf = function (team) {
+    return team === 'blue' ? { x: this.FOUNTAIN.x, y: this.FOUNTAIN.y } : this.mirror(this.FOUNTAIN.x, this.FOUNTAIN.y);
+  };
   C.respawnTime = (lv, time) => Math.min(C.HERO_RESPAWN_MAX,
     C.HERO_RESPAWN_BASE + C.HERO_RESPAWN_PER_LV * (lv - 1) + C.HERO_RESPAWN_PER_MIN * (time / 60));
 
-  C.inFountain = (team, e, pad = 0.3) => {
-    const f = C.fountainOf(team);
-    return Math.hypot(e.x - f.x, e.y - f.y) <= C.FOUNTAIN.radius + pad;
+  C.inFountain = function (team, e, pad = 0.3) {
+    const f = this.fountainOf(team);
+    return Math.hypot(e.x - f.x, e.y - f.y) <= this.FOUNTAIN.radius + pad;
   };
 
-  C.inRiver = (y) => y > C.RIVER_Y0 && y < C.RIVER_Y1;
-  C.onBridge = (x) => C.BRIDGES.some((b) => Math.abs(x - b.x) <= b.w / 2);
-  C.sideOf = (y) => (y >= C.RIVER_Y1 ? 'blue' : y <= C.RIVER_Y0 ? 'red' : 'river');
+  C.xpNeed = function (lv) { return this.XP_BASE + this.XP_PER_LV * (lv - 1); };
+
+  C.inRiver = function (y) { return y > this.RIVER_Y0 && y < this.RIVER_Y1; };
+  C.onBridge = function (x) { return this.BRIDGES.some((b) => Math.abs(x - b.x) <= b.w / 2); };
+  C.sideOf = function (y) { return y >= this.RIVER_Y1 ? 'blue' : y <= this.RIVER_Y0 ? 'red' : 'river'; };
+  C.walkable = function (x, y) { return !(this.inRiver(y) && !this.onBridge(x)); };
 
 
   if (typeof module !== 'undefined' && module.exports) module.exports = C;

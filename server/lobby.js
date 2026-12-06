@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const C = require('../shared/config');
 const H = require('../shared/heroes');
+const Maps = require('../shared/maps');
 const { validDeck } = require('../shared/cards');
 const { Match } = require('./game');
 
@@ -84,12 +85,13 @@ class Hub {
   handle(p, m) {
     switch (m.t) {
       case 'room_list': return this.sendRoomList(p);
-      case 'room_create': return this.createRoom(p);
+      case 'room_create': return this.createRoom(p, m.map);
       case 'room_join': return this.joinRoom(p, String(m.code || '').toUpperCase());
       case 'room_leave': return this.leaveRoom(p, true);
       case 'slot_pick': return this.pickSlot(p, m.slot);
       case 'ready': return this.setReady(p, !!m.value);
       case 'hero_pick': return this.pickHero(p, m.hero);
+      case 'map_pick': return this.pickMap(p, m.map);
       case 'deck_set': if (validDeck(m.deck, C.DECK_SIZE)) p.deck = m.deck.slice(); return;
       case 'chat': return this.chat(p, m.scope === 'team' ? 'team' : 'all', m.text);
       case 'set_name': p.name = cleanName(m.name); return this.refreshRoomOf(p);
@@ -111,9 +113,9 @@ class Hub {
     return code;
   }
 
-  createRoom(p) {
+  createRoom(p, mapId) {
     this.leaveRoom(p);
-    const room = { code: this.newCode(), hostId: p.id, members: new Map(), status: 'lobby', match: null, countdown: null };
+    const room = { code: this.newCode(), hostId: p.id, members: new Map(), status: 'lobby', match: null, countdown: null, mapId: Maps.MAPS[mapId] ? mapId : Maps.DEFAULT };
     this.rooms.set(room.code, room);
     this.joinRoom(p, room.code);
   }
@@ -122,11 +124,12 @@ class Hub {
     const room = this.rooms.get(code);
     if (!room) return this.error(p, 'err_room_not_found');
     if (room.members.has(p.id)) return this.broadcastRoom(room);
-    if (room.members.size >= C.MAX_PLAYERS) return this.error(p, 'err_room_full');
+    const M = Maps.get(room.mapId);
+    if (room.members.size >= M.MAX_PLAYERS) return this.error(p, 'err_room_full');
     if (room.status !== 'lobby') return this.error(p, 'err_room_playing');
     this.leaveRoom(p);
     // Tự xếp vào ô trống, ưu tiên người thả quân
-    const order = ['blue_cmd', 'red_cmd', 'blue_hero', 'red_hero'];
+    const order = [...M.SLOTS.filter((s) => s.endsWith('_cmd')), ...M.SLOTS.filter((s) => !s.endsWith('_cmd'))];
     const taken = new Set([...room.members.values()].map((m) => m.slot));
     const slot = order.find((s) => !taken.has(s)) || null;
     room.members.set(p.id, { slot, ready: false, hero: null });
@@ -158,12 +161,24 @@ class Hub {
   pickSlot(p, slot) {
     const room = p.room && this.rooms.get(p.room);
     if (!room || room.status !== 'lobby') return;
-    if (!C.SLOTS.includes(slot)) return;
+    if (!Maps.get(room.mapId).SLOTS.includes(slot)) return;
     for (const [id, m] of room.members) if (id !== p.id && m.slot === slot) return this.error(p, 'err_slot_taken');
     const me = room.members.get(p.id);
     me.slot = slot; me.ready = false;
     this.cancelCountdown(room);
     this.broadcastRoom(room);
+  }
+
+  // Chủ phòng đổi map
+  pickMap(p, mapId) {
+    const room = p.room && this.rooms.get(p.room);
+    if (!room || room.status !== 'lobby' || room.hostId !== p.id || !Maps.MAPS[mapId]) return;
+    room.mapId = mapId;
+    const M = Maps.get(mapId);
+    for (const m of room.members.values()) { if (!M.SLOTS.includes(m.slot)) m.slot = null; m.ready = false; }
+    this.cancelCountdown(room);
+    this.broadcastRoom(room);
+    this.broadcastRoomList();
   }
 
   pickHero(p, hero) {
@@ -222,7 +237,7 @@ class Hub {
       if (C.roleOfSlot(m.slot) === 'hero') heroTypes[C.teamOfSlot(m.slot)] = m.hero;
     }
     room.match = new Match({
-      slots, heroTypes, decks,
+      slots, heroTypes, decks, mapId: room.mapId,
       onSnapshot: (snap) => this.sendSnapshot(room, snap),
       onEvent: (ev) => this.broadcast(room, { t: 'ev', ...ev }),
       onEnd: (result) => this.endMatch(room, result),
@@ -295,7 +310,7 @@ class Hub {
 
   roomState(room) {
     return {
-      t: 'room_state', code: room.code, hostId: room.hostId, status: room.status,
+      t: 'room_state', code: room.code, hostId: room.hostId, status: room.status, map: room.mapId,
       canStart: this.canStart(room),
       members: [...room.members].map(([id, m]) => {
         const p = this.players.get(id);
@@ -310,7 +325,7 @@ class Hub {
     return {
       t: 'room_list',
       rooms: [...this.rooms.values()].map((r) => ({
-        code: r.code, count: r.members.size, status: r.status,
+        code: r.code, count: r.members.size, status: r.status, map: r.mapId, max: Maps.get(r.mapId).MAX_PLAYERS,
         host: (this.players.get(r.hostId) || {}).name || '?',
       })),
     };

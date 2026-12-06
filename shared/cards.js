@@ -117,6 +117,14 @@
     if (!c.icon) c.icon = UNITS[c.spawn[0][0]].icon;
   }
   for (const id in UNITS) UNITS[id].id = id;
+  // Giá trị elixir của 1 con lính (dùng để tính XP khi hạ nó): giá thẻ ÷ tổng số con của thẻ
+  for (const id in CARDS) {
+    const c = CARDS[id];
+    if (!c.spawn) continue;
+    const n = c.spawn.reduce((s, x) => s + x[1], 0);
+    for (const [type] of c.spawn) UNITS[type].elixirValue = +(c.cost / n).toFixed(2);
+  }
+  UNITS.phoenix.elixirValue = 3;
 
   const ALL = Object.keys(CARDS);
   // Bộ bài mặc định (8 thẻ) khi người chơi chưa tự chọn

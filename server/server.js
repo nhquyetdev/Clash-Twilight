@@ -21,6 +21,17 @@ const TYPES = {
   '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.txt': 'text/plain; charset=utf-8',
 };
 
+// Thử nhanh các giai đoạn trận: TEST_PHASES="20,40,60" node server/server.js  (x2 lúc 20s, chốt lúc 40s, hết trận 60s)
+if (process.env.TEST_PHASES) {
+  const C = require('../shared/config');
+  const [a, b, c] = process.env.TEST_PHASES.split(',').map(Number);
+  Object.assign(C, { PHASE_DOUBLE_AT: a, PHASE_CHECK_AT: b, MATCH_TIME: c });
+  console.log('TEST_PHASES', a, b, c);
+}
+
+// Thử cửa hàng: TEST_GOLD=1000 node server/server.js  (hero bắt đầu với 1000 vàng)
+if (process.env.TEST_GOLD) { require('../shared/config').GOLD_START = +process.env.TEST_GOLD; console.log('TEST_GOLD', process.env.TEST_GOLD); }
+
 const hub = new Hub();
 
 const server = http.createServer((req, res) => {
