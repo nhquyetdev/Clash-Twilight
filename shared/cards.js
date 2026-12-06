@@ -43,7 +43,7 @@
       targets: 'all', air: 'low', splash: 1.0, projectile: 'fire',
     },
     crow: {
-      name: 'Crow', icon: '🐦‍⬛', hp: 160, atk: 60, as: 1.1, range: 0.8, speed: 1.9, radius: 0.3,
+      name: 'Crow', icon: '🐦', hp: 160, atk: 60, as: 1.1, range: 0.8, speed: 1.9, radius: 0.3,
       targets: 'all', air: 'high',
     },
     bomb: {
@@ -65,7 +65,7 @@
       targets: 'all', air: false, building: true, lifetime: 35, projectile: 'arrow',
     },
     phoenix: { // do ult của Winter tạo ra (hp/atk lấy theo ult level)
-      name: 'Phoenix', icon: '🐦‍🔥', hp: 700, atk: 110, as: 0.8, range: 2.5, speed: 1.5, radius: 0.55,
+      name: 'Phoenix', icon: '🔥', hp: 700, atk: 110, as: 0.8, range: 2.5, speed: 1.5, radius: 0.55,
       targets: 'all', air: 'high', projectile: 'fire',
     },
   };
@@ -77,7 +77,7 @@
     mage:         { type: 'unit', cost: 3, spawn: [['mage', 1]] },
     leviis_gang:  { type: 'unit', cost: 4, spawn: [['skeleton', 5], ['skeleton_archer', 3]], name: 'Leviis Gang', icon: '💀' },
     dragon:       { type: 'unit', cost: 6, spawn: [['dragon', 1]] },
-    crows:        { type: 'unit', cost: 3, spawn: [['crow', 3]], name: 'Crows', icon: '🐦‍⬛' },
+    crows:        { type: 'unit', cost: 3, spawn: [['crow', 3]], name: 'Crows', icon: '🐦' },
     bomb:         { type: 'unit', cost: 4, spawn: [['bomb', 1]] },
     paper_dragon: { type: 'unit', cost: 6, spawn: [['paper_dragon', 1]] },
     assassin:     { type: 'unit', cost: 4, spawn: [['assassin', 1]] },

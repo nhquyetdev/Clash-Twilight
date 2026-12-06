@@ -101,7 +101,7 @@
           cd: 14, cdLv: -0.5, dur: 4, durLv: 0.25, move: 0.35, as: 0.45,
         },
         ult: {
-          name: { vi: 'Triệu Hồi Phượng Hoàng', en: 'Phoenix Call' }, icon: '🐦‍🔥', aim: 'none',
+          name: { vi: 'Triệu Hồi Phượng Hoàng', en: 'Phoenix Call' }, icon: '🦅', aim: 'none',
           desc: { vi: 'Gọi phượng hoàng bay về phía tower gần nhất như lính.', en: 'Summon a phoenix that flies to the nearest tower like a troop.' },
           cd: [75, 64, 52], hp: [700, 1000, 1400], atk: [110, 160, 220],
         },

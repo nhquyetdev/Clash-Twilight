@@ -10,7 +10,7 @@
 
   const C = {
     GAME_NAME: 'Clash: Twilight',
-    VERSION: '0.6.0',
+    VERSION: '0.6.2',
 
     // ---------- Mạng ----------
     TICK_RATE: 20,          // server mô phỏng 20 lần/giây

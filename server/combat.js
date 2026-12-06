@@ -82,7 +82,7 @@ function walkable(x, y, M = C) {
 
 // Di chuyển tới đích; quân đi bộ phải qua cầu gần nhất. Trả về true nếu đã tới.
 // M = map của trận (shared/maps.js), mặc định map 1.
-function moveToward(e, dest, step, M = C) {
+function moveToward(e, dest, step, M = C, obs = null) {
   let wp = dest;
   if (!e.air) {
     const sideE = M.sideOf(e.y), sideD = M.sideOf(dest.y);
@@ -99,9 +99,34 @@ function moveToward(e, dest, step, M = C) {
   const d = dist(e, wp);
   if (d < 1e-6) return wp === dest;
   if (d <= step) { e.x = wp.x; e.y = wp.y; return wp === dest; }
-  const nx = e.x + ((wp.x - e.x) / d) * step;
-  const ny = e.y + ((wp.y - e.y) / d) * step;
-  if (Math.abs(wp.x - e.x) > 0.05) e.facing = wp.x < e.x ? -1 : 1;
+  let ux = (wp.x - e.x) / d, uy = (wp.y - e.y) / d;
+  // Né vật cản (tower): nếu tower nằm chắn đường phía trước → đi vòng theo hướng tiếp tuyến
+  if (obs && !e.air) {
+    for (const o of obs) {
+      if (o === dest || !alive(o)) continue;
+      const ox = o.x - e.x, oy = o.y - e.y, od = Math.hypot(ox, oy);
+      const rr = (o.radius || 1) + (e.radius || 0.4) + 0.15;
+      if (od > rr + 1.2 || od >= d + rr) continue;    // ở xa hoặc sau đích
+      const ahead = ox * ux + oy * uy;                 // tower nằm phía trước?
+      if (ahead <= 0) continue;
+      const lateral = Math.abs(ox * uy - oy * ux);     // khoảng cách ngang tới đường đi
+      if (lateral >= rr) continue;
+      // chọn phía vòng (giữ nguyên phía đã chọn để không lắc qua lắc lại khi đi thẳng vào giữa tower)
+      let side;
+      if (e._avoid && e._avoid.o === o) side = e._avoid.side;
+      else {
+        const cr = ox * uy - oy * ux;
+        side = Math.abs(cr) > 0.15 ? (cr >= 0 ? 1 : -1) : (e.x <= o.x ? 1 : -1);
+        e._avoid = { o, side };
+      }
+      const tx = (-oy / od) * -side, ty = (ox / od) * -side;
+      ux = tx; uy = ty;
+      break;
+    }
+  }
+  const nx = e.x + ux * step;
+  const ny = e.y + uy * step;
+  if (Math.abs(ux) > 0.05) e.facing = ux < 0 ? -1 : 1;
   e.x = Math.max(0.4, Math.min(M.MAP_W - 0.4, nx));
   e.y = Math.max(0.4, Math.min(M.MAP_H - 0.4, ny));
   return false;

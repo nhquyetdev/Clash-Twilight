@@ -111,7 +111,7 @@ function updateUnit(match, u, dt) {
   if (u.speed <= 0) return;
   const dest = tgt || marchTarget(match, u);
   if (!dest) return;
-  K.moveToward(u, dest, u.speed * sm * dt, match.map);
+  K.moveToward(u, dest, u.speed * sm * dt, match.map, match.towers);
 }
 
 // Đẩy các quân không chồng lên nhau (cùng tầng: đất với đất, bay với bay)

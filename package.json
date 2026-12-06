@@ -1,6 +1,6 @@
 {
   "name": "clash-twilight",
-  "version": "0.3.1",
+  "version": "0.6.2",
   "description": "Real-time PvP tower game (2-4 players) - HTML client + Node server, no dependencies",
   "main": "server/server.js",
   "scripts": {

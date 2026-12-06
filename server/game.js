@@ -293,8 +293,12 @@ class Match {
           pulsesLeft: card.pulses, interval: card.interval, nextPulse: this.time + 0.3, until: this.time + 5 });
     } else {
       for (const [type, n] of card.spawn) {
+        // nhiều con (vd. Leviis Gang 5 + 3): xếp vòng tròn rộng, mỗi nhóm lệch góc để không chồng lên nhau
+        const total = card.spawn.reduce((s2, x2) => s2 + x2[1], 0);
+        const base = card.spawn.slice(0, card.spawn.findIndex((x2) => x2[0] === type)).reduce((s2, x2) => s2 + x2[1], 0);
         for (let k = 0; k < n; k++) {
-          const a = (k / Math.max(1, n)) * Math.PI * 2, rr = n > 1 ? 0.45 + 0.15 * (k % 2) : 0;
+          const idx = base + k;
+          const a = (idx / Math.max(1, total)) * Math.PI * 2, rr = total > 1 ? 0.6 + 0.35 * (idx % 2) : 0;
           let ux = x + Math.cos(a) * rr, uy = y + Math.sin(a) * rr;
           if (!UNITS[type].air && !this.map.walkable(ux, uy)) { ux = x; uy = y; }
           Units.createUnit(this, type, team, ux, uy);

@@ -7,6 +7,7 @@ const H = require('../shared/heroes');
 const ITEMS = require('../shared/items');
 const K = require('./combat');
 const { createUnit } = require('./units');
+const UNITS_DATA = require('../shared/cards').UNITS;
 
 // ---------------- Tạo hero ----------------
 function createHero(match, team, type, ai) {
@@ -347,7 +348,7 @@ function updateHero(match, h, dt) {
   const step = h.speed * sm * dt;
   const c = h.cmd;
   if (c && c.type === 'move') {
-    h.moving = !K.moveToward(h, c, step, match.map);
+    h.moving = !K.moveToward(h, c, step, match.map, match.towers);
     if (!h.moving) h.cmd = null;
     return;
   }
@@ -355,7 +356,7 @@ function updateHero(match, h, dt) {
     const sk = skillDef(h, c.slot);
     if (!canCast(match, h, c.slot)) { h.cmd = null; return; }
     if (K.dist(h, c) <= sk.range) { h.cmd = null; castNow(match, h, c.slot, { x: c.x, y: c.y }); }
-    else h.moving = true, K.moveToward(h, c, step, match.map);
+    else h.moving = true, K.moveToward(h, c, step, match.map, match.towers);
     return;
   }
   let tgt = null;
@@ -381,7 +382,7 @@ function updateHero(match, h, dt) {
     if (h.atkCd <= 0) { h.atkCd = 1 / h.as; match.attack(h, tgt); }
   } else if (c && c.type === 'attack') {
     h.moving = true;
-    K.moveToward(h, tgt, step, match.map);
+    K.moveToward(h, tgt, step, match.map, match.towers);
   }
 }
 
@@ -425,10 +426,10 @@ function aiThink(match, h) {
   }
   if (h.cmd && h.cmd.type === 'cast') return;
 
-  // ---- di chuyển (kiểu MOBA): luôn đẩy làn, chỉ về fountain khi máu thấp ----
+  // ---- di chuyển: đơn giản như lính — đẩy làn, đánh thứ gặp trên đường, máu thấp thì về fountain ----
   const M = match.map;
   if (hpPct < M.HERO_AI_RETREAT) h.retreating = true;
-  if (h.retreating && hpPct >= 0.95) h.retreating = false;
+  if (h.retreating && hpPct >= 0.95) { h.retreating = false; h.lane = null; } // hồi xong → chọn lại làn
   if (h.retreating) { h.cmd = { type: 'move', x: home.x, y: home.y }; return; }
 
   // Winter thả diều tướng cận chiến
@@ -439,40 +440,49 @@ function aiThink(match, h) {
     return;
   }
 
-  // Chọn làn (xét lại mỗi 4s): làn có nhiều lính phe mình nhất → làn có tướng địch → giữ làn cũ
+  // Chọn làn: khi vừa ra khỏi fountain / hồi sinh, và xét lại mỗi 6s
   h.laneCheck -= 0.25;
-  if (!h.lane || h.laneCheck <= 0) {
-    h.laneCheck = 4;
-    const cnt = { L: 0, R: 0 };
-    for (const e of match.ents) if (e.kind === 'unit' && e.team === h.team && K.alive(e) && !e.isBuilding) cnt[e.x < M.MAP_W / 2 ? 'L' : 'R']++;
-    if (cnt.L !== cnt.R) h.lane = cnt.L > cnt.R ? 'L' : 'R';
-    else if (ehOk) h.lane = eh.x < M.MAP_W / 2 ? 'L' : 'R';
-    else if (!h.lane) h.lane = h.team === 'blue' ? 'L' : 'R';
-  }
+  if (!h.lane || h.laneCheck <= 0) { h.laneCheck = 6; h.lane = pickLane(match, h); }
 
-  // 1) Tướng địch ở gần → đánh (trừ khi nó đứng dưới nhà địch mà mình máu không đủ)
-  const enemyTowers = match.towers.filter((tw) => tw.team === enemy && K.alive(tw));
-  const underTower = (p) => enemyTowers.find((tw) => tw.active && K.dist(p, tw) <= tw.range + 0.5);
-  if (ehOk && dEh < 6 && K.canHit(h, eh) && (!underTower(eh) || hpPct > 0.6)) { h.cmd = { type: 'attack', target: eh }; return; }
-  // 2) Lính / công trình địch gần → dọn
-  const foe = K.nearest(match, h, 5, (e) => K.canHit(h, e) && (e.kind === 'unit' || (e.isBuilding && e.kind !== 'tower')) && (!underTower(e) || hpPct > 0.5));
-  if (foe) { h.cmd = { type: 'attack', target: foe }; return; }
-  // 3) Đẩy nhà của làn: nhà phụ làn đó, vỡ rồi thì nhà chính
-  const laneLeft = h.lane === 'L';
-  const tgtTower = enemyTowers.find((tw) => tw.tkind === 'princess' && (tw.x < M.MAP_W / 2) === laneLeft)
-    || enemyTowers.find((tw) => tw.tkind === 'king');
-  if (!tgtTower) return;
-  // An toàn để đánh nhà khi: có lính phe mình đang ở trong tầm nhà, hoặc nhà đang bắn mục tiêu khác, hoặc nhà chưa thức (king)
-  const alliesTanking = match.ents.some((e) => e.team === h.team && e.kind === 'unit' && K.alive(e) && K.dist(e, tgtTower) <= tgtTower.range);
-  const safe = !tgtTower.active || alliesTanking || (tgtTower.target && tgtTower.target !== h) || hpPct > 0.85 && h.lv >= 8;
-  if (safe) { h.cmd = { type: 'attack', target: tgtTower }; return; }
-  // Chưa an toàn: đứng chờ ngay ngoài tầm nhà, phía làn mình, đợi lính lên
-  const bridge = M.BRIDGES.reduce((a, b2) => (Math.abs(b2.x - tgtTower.x) < Math.abs(a.x - tgtTower.x) ? b2 : a));
-  const by = h.team === 'blue' ? M.RIVER_Y1 : M.RIVER_Y0;
-  const dx = bridge.x - tgtTower.x, dy = by - tgtTower.y, l = Math.hypot(dx, dy) || 1;
-  const wait = { x: tgtTower.x + (dx / l) * (tgtTower.range + 1.3), y: tgtTower.y + (dy / l) * (tgtTower.range + 1.3) };
-  const w = K.landingPoint(wait, wait, M);
-  if (Math.hypot(h.x - w.x, h.y - w.y) > 0.6) h.cmd = { type: 'move', x: w.x, y: w.y };
+  // Mục tiêu theo thứ tự: tướng địch gần → lính / công trình gần → nhà của làn (nhà phụ, vỡ thì nhà chính)
+  let target = null;
+  if (ehOk && dEh < 6 && K.canHit(h, eh)) target = eh;
+  if (!target) target = K.nearest(match, h, M.UNIT_SIGHT, (e) => K.canHit(h, e) && e.kind !== 'tower');
+  if (!target) {
+    const laneLeft = h.lane === 'L';
+    const ts = match.towers.filter((tw) => tw.team === enemy && K.alive(tw));
+    target = ts.find((tw) => tw.tkind === 'princess' && (tw.x < M.MAP_W / 2) === laneLeft) || ts.find((tw) => tw.tkind === 'king');
+  }
+  // locked: đuổi theo dù ở xa (nếu không, lệnh đánh nhà ở xa bị huỷ → hero đứng yên)
+  if (target && (!h.cmd || h.cmd.type !== 'attack' || h.cmd.target !== target)) h.cmd = { type: 'attack', target, locked: true };
 }
+
+// Chọn làn "biết suy nghĩ":
+//  1) Làn nào có lính địch đang tràn sang sân mình → về thủ làn đó
+//  2) Làn có nhiều lính phe mình → đi cùng để đẩy
+//  3) Làn có nhà địch yếu hơn (ít % máu) → đánh tiếp
+//  4) Hoà hết → ngẫu nhiên
+function pickLane(match, h) {
+  const M = match.map, enemy = C.enemyOf(h.team);
+  const side = (x) => (x < M.MAP_W / 2 ? 'L' : 'R');
+  const mineHalf = (y) => (h.team === 'blue' ? y > M.RIVER_Y1 - 1 : y < M.RIVER_Y0 + 1);
+  const threat = { L: 0, R: 0 }, allies = { L: 0, R: 0 };
+  for (const e of match.ents) {
+    if (e.kind !== 'unit' || !K.alive(e) || e.isBuilding) continue;
+    const v = UNIT_ELIXIR(e);
+    if (e.team === enemy && mineHalf(e.y)) threat[side(e.x)] += v;
+    if (e.team === h.team) allies[side(e.x)] += v;
+  }
+  if (threat.L !== threat.R && Math.max(threat.L, threat.R) >= 2) return threat.L > threat.R ? 'L' : 'R';
+  if (allies.L !== allies.R && Math.max(allies.L, allies.R) >= 2) return allies.L > allies.R ? 'L' : 'R';
+  const pr = (s) => {
+    const tw = match.towers.find((t) => t.team === enemy && t.tkind === 'princess' && side(t.x) === s);
+    return tw && tw.hp > 0 ? tw.hp / tw.maxHp : 0; // đã vỡ = đường tới nhà chính → ưu tiên
+  };
+  const a = pr('L'), b = pr('R');
+  if (Math.abs(a - b) > 0.05) return a < b ? 'L' : 'R';
+  return Math.random() < 0.5 ? 'L' : 'R';
+}
+const UNIT_ELIXIR = (e) => (UNITS_DATA[e.type] && UNITS_DATA[e.type].elixirValue) || 1;
 
 module.exports = { createHero, updateHero, handleInput, setLevel, gainXp, gainGold, buyItem, recalc, pointsLeft, autoUpgrade };
