@@ -155,13 +155,13 @@ const Home = (() => {
     const g = $('#hero-gallery');
     g.innerHTML = '';
     for (const id of HEROES.list) {
-      const d = HEROES[id], s1 = HEROES.statsAt(id, 1), s20 = HEROES.statsAt(id, 20);
+      const d = HEROES[id], s1 = HEROES.statsAt(id, 1), s20 = HEROES.statsAt(id, C.HERO_MAX_LEVEL);
       const el = document.createElement('div');
       el.className = 'hero-card';
       el.style.borderColor = d.color;
       el.innerHTML = `<div class="hc-icon">${Art.icon('hero_' + id, d.icon)}</div><b class="hc-name"></b><small class="hc-role"></small>
         <div class="hc-stats">❤ ${s1.maxHp}→${s20.maxHp}<br>⚔ ${s1.atk}→${s20.atk} 🛡 ${s1.def}→${s20.def}<br>⚡ ${s1.as}→${s20.as}</div>
-        <div class="hc-skills">${['s1', 's2', 'ult'].map((k) => d.skills[k].icon).join(' ')}</div>`;
+        <div class="hc-skills">${['s1', 's2', 'ult'].map((k) => Art.ico(`skill_${id}_${k}`, d.skills[k].icon, 'ico-inline sk-mini')).join(' ')}</div>`;
       el.querySelector('.hc-name').textContent = d.name;
       el.querySelector('.hc-role').textContent = I18N.pick(d.role);
       el.onclick = () => showHeroInfo(id);
@@ -169,18 +169,18 @@ const Home = (() => {
     }
   }
   function showHeroInfo(id) {
-    const d = HEROES[id], s1 = HEROES.statsAt(id, 1), s15 = HEROES.statsAt(id, 15), s20 = HEROES.statsAt(id, 20);
+    const d = HEROES[id], s1 = HEROES.statsAt(id, 1), s15 = HEROES.statsAt(id, 10), s20 = HEROES.statsAt(id, C.HERO_MAX_LEVEL);
     const row = (k, l) => `<tr><td>${I18N.t(l)}</td><td>${s1[k]}</td><td>${s15[k]}</td><td>${s20[k]}</td></tr>`;
     let html = `<div class="info-head"><span class="big-icon">${Art.icon('hero_' + id, d.icon, 'big')}</span><div><h2></h2><span class="muted role"></span></div></div>
       <p class="info-desc"></p>
-      <table class="stat-table"><tr><th></th><th>Lv1</th><th>Lv15</th><th>Lv20</th></tr>
+      <table class="stat-table"><tr><th></th><th>Lv1</th><th>Lv10</th><th>Lv${C.HERO_MAX_LEVEL}</th></tr>
       ${row('maxHp', 'stat_hp')}${row('atk', 'stat_atk')}${row('def', 'stat_def')}${row('as', 'stat_as')}
       <tr><td>${I18N.t('st_range')}</td><td colspan="3">${d.range} • ${I18N.t(d.hitsAir ? 'hits_air' : 'no_air')}</td></tr></table>
       <div class="skill-list">`;
     for (const k of ['s1', 's2', 'ult']) {
       const sk = d.skills[k];
       const cd = Array.isArray(sk.cd) ? sk.cd.join('/') + 's' : `${sk.cd}s → ${HEROES.skillCd(sk, HEROES.SKILL_MAX_LV)}s`;
-      html += `<div class="sk"><span class="sk-ic">${sk.icon}</span><div><b>${k === 'ult' ? 'ULT' : k.toUpperCase()} • ${escape(I18N.pick(sk.name))}</b>
+      html += `<div class="sk"><span class="sk-ic">${Art.ico(`skill_${id}_${k}`, sk.icon)}</span><div><b>${k === 'ult' ? 'ULT' : k.toUpperCase()} • ${escape(I18N.pick(sk.name))}</b>
         <small> (CD ${cd})</small><br><span>${escape(I18N.pick(sk.desc))}</span></div></div>`;
     }
     html += '</div>';

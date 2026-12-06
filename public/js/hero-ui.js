@@ -10,38 +10,48 @@ const HeroUI = (() => {
   let type = null, last = null;
   const KEYS = { s1: 'Q', s2: 'W', ult: 'R' };
 
+  // Bố cục kiểu game MOBA trên điện thoại:
+  //   - Dải thông tin: chân dung + level, thanh máu, thanh XP, chỉ số, vàng + 3 ô item + 🛒
+  //   - Cụm nút góc phải: nút ĐÁNH to ở góc, 3 skill xếp vòng quanh, 3 nút chọn mục tiêu nhỏ
+  //   - Joystick ảo góc trái (chỉ hiện trên màn cảm ứng) — xem #joystick trong index.html
   function build(heroType) {
     type = heroType;
     const d = HEROES[type];
     root.innerHTML = `
-      <div class="hero-stats"></div>
-      <div class="item-row">
-        <span class="gold-box">${Art.ico('gold', '🪙', 'ico-inline')} <b class="gold-val">0</b></span>
-        <span class="item-slots">${Array.from({ length: ITEMS.SLOTS }, (_, i) => `<span class="islot" data-i="${i}"></span>`).join('')}</span>
-        <button class="shop-btn" data-act="shop" title="Shop (B)">${Art.ico('shop', '🛒')}<i class="shop-dot"></i></button>
-      </div>
-      <div class="skill-row">
-        <div class="tgt-col">
-          <button class="hbtn tgt" data-act="t-hero"><span class="ic">${Art.ico('target_hero', '👑')}</span><span class="k">Z</span></button>
-          <button class="hbtn tgt" data-act="t-struct"><span class="ic">${Art.ico('target_struct', '🏰')}</span><span class="k">X</span></button>
-          <button class="hbtn tgt" data-act="next"><span class="ic">${Art.ico('next_target', '⟳')}</span><span class="k">T</span></button>
+      <div class="hh-info">
+        <div class="hh-portrait"><span class="hh-img"></span><b class="hh-lv">1</b></div>
+        <div class="hh-bars">
+          <div class="hh-name"><b>${d.name}</b> <span class="pts"></span><span class="dead"></span></div>
+          <div class="hh-hp"><i></i><span></span></div>
+          <div class="xp-bar"><i></i><span></span></div>
+          <div class="hh-stats"></div>
         </div>
-        <button class="hbtn atk" data-act="attack"><span class="ic">${Art.ico('attack', '⚔️')}</span><span class="k">A</span><span class="lb"></span></button>
+        <div class="hh-shop">
+          <span class="gold-box">${Art.ico('gold', '🪙', 'ico-inline')} <b class="gold-val">0</b></span>
+          <span class="item-slots">${Array.from({ length: ITEMS.SLOTS }, (_, i) => `<span class="islot" data-i="${i}"></span>`).join('')}</span>
+          <button class="shop-btn" data-act="shop" title="Shop (B)">${Art.ico('shop', '🛒')}<i class="shop-dot"></i></button>
+        </div>
+      </div>
+      <div class="cluster">
+        <button class="hbtn tgt t1" data-act="t-hero"><span class="ic">${Art.ico('target_hero', '👑')}</span><span class="k">Z</span></button>
+        <button class="hbtn tgt t2" data-act="t-struct"><span class="ic">${Art.ico('target_struct', '🏰')}</span><span class="k">X</span></button>
+        <button class="hbtn tgt t3" data-act="next"><span class="ic">${Art.ico('next_target', '⟳')}</span><span class="k">T</span></button>
+        <button class="hbtn atk" data-act="attack"><span class="ic">${Art.ico('attack', '⚔️')}</span><span class="k">A</span></button>
         ${['s1', 's2', 'ult'].map((s) => `
-          <div class="skill-wrap" data-slot="${s}">
-            <button class="hbtn up" data-up="${s}">+</button>
+          <div class="skill-wrap sw-${s}" data-slot="${s}">
             <button class="hbtn skill ${s}" data-skill="${s}">
               <span class="ic">${Art.ico(`skill_${type}_${s}`, d.skills[s].icon)}</span><span class="k">${KEYS[s]}</span>
               <span class="cd"></span><span class="lvl"></span>
             </button>
+            <button class="hbtn up" data-up="${s}">+</button>
           </div>`).join('')}
       </div>`;
+    root.querySelector('.hh-img').innerHTML = Art.icon('hero_' + MAPS.heroSkin(Game.map.id, type), Art.icon('hero_' + type, d.icon, 'tiny'), 'tiny');
     root.querySelector('[data-act=shop]').onclick = () => toggleShop();
     root.querySelector('[data-act=attack]').onclick = () => Game.heroAttack();
     root.querySelector('[data-act=t-hero]').onclick = () => Game.heroAttack('hero');
     root.querySelector('[data-act=t-struct]').onclick = () => Game.heroAttack('struct');
-    const nx = root.querySelector('[data-act=next]');
-    if (nx) nx.onclick = () => Net.send('input', { kind: 'hero_next_target' });
+    root.querySelector('[data-act=next]').onclick = () => Net.send('input', { kind: 'hero_next_target' });
     root.querySelectorAll('[data-skill]').forEach((b) => (b.onclick = () => Game.heroSkill(b.dataset.skill)));
     root.querySelectorAll('[data-up]').forEach((b) => (b.onclick = (e) => {
       e.stopPropagation();
@@ -53,7 +63,6 @@ const HeroUI = (() => {
   function applyText() {
     if (!type) return;
     const d = HEROES[type];
-    root.querySelector('[data-act=attack] .lb').textContent = I18N.t('attack');
     root.querySelector('[data-act=attack]').title = I18N.t('attack') + ' (A)';
     const nx = root.querySelector('[data-act=next]');
     if (nx) nx.title = I18N.t('next_target') + ' (T)';
@@ -121,17 +130,18 @@ const HeroUI = (() => {
     root.querySelector('.shop-dot').classList.toggle('show', ITEMS.anyAffordable(h.items || [], h.gold));
     if (shop.classList.contains('open') && (prevGold !== h.gold || prevItems !== JSON.stringify(h.items))) renderShop();
     const d = HEROES[type];
-    root.querySelector('.hero-stats').innerHTML =
-      `<b>${Art.icon('hero_' + MAPS.heroSkin(Game.map.id, type), Art.icon('hero_' + type, d.icon, 'tiny'), 'tiny')} ${d.name}</b> <span class="lv">Lv ${h.lv}</span>` +
-      ` <span title="${I18N.t('stat_hp')}">❤ ${h.hp}/${h.maxHp}</span>` +
-      ` <span title="${I18N.t('stat_atk')}">⚔ ${h.atk}</span>` +
-      ` <span title="${I18N.t('stat_def')}">🛡 ${h.def}</span>` +
-      ` <span title="${I18N.t('stat_as')}">⚡ ${h.as}</span>` +
-      (h.pts > 0 ? ` <span class="pts">${I18N.t('skill_points', { n: h.pts })}</span>` : '') +
-      (!h.alive ? ` <span class="dead">${I18N.t('respawn_in', { n: h.rs })}</span>` : '') +
-      // thanh kinh nghiệm
-      `<div class="xp-bar" title="XP"><i style="width:${h.xpNeed ? Math.min(100, (h.xp / h.xpNeed) * 100) : 100}%"></i>` +
-      `<span>${h.xpNeed ? `XP ${h.xp} / ${h.xpNeed}` : 'MAX'}</span></div>`;
+    root.querySelector('.hh-lv').textContent = h.lv;
+    const hp = root.querySelector('.hh-hp');
+    hp.querySelector('i').style.width = Math.max(0, (h.hp / h.maxHp) * 100) + '%';
+    hp.querySelector('span').textContent = `${h.hp} / ${h.maxHp}`;
+    const xp = root.querySelector('.xp-bar');
+    xp.querySelector('i').style.width = (h.xpNeed ? Math.min(100, (h.xp / h.xpNeed) * 100) : 100) + '%';
+    xp.querySelector('span').textContent = h.xpNeed ? `XP ${h.xp} / ${h.xpNeed}` : 'MAX';
+    root.querySelector('.hh-stats').innerHTML =
+      `<span title="${I18N.t('stat_atk')}">⚔ ${h.atk}</span> <span title="${I18N.t('stat_def')}">🛡 ${h.def}</span> <span title="${I18N.t('stat_as')}">⚡ ${h.as}</span>`;
+    root.querySelector('.hh-name .pts').textContent = h.pts > 0 ? '+' + h.pts : '';
+    root.querySelector('.hh-name .pts').title = I18N.t('skill_points', { n: h.pts });
+    root.querySelector('.hh-name .dead').textContent = h.alive ? '' : I18N.t('respawn_in', { n: h.rs });
     root.classList.toggle('is-dead', !h.alive);
     for (const s of ['s1', 's2', 'ult']) {
       const wrap = root.querySelector(`[data-slot=${s}]`);

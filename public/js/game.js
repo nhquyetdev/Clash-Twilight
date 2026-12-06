@@ -80,12 +80,15 @@ const Game = (() => {
       towers[t.uid] = { ...t, hp, maxHp: hp, active: t.kind !== 'king', fl: 0 };
     }
     heroes = {}; units = {}; anims = {}; snap = null; priv = null; aim = null; wasDead = false;
-    $('#hud-role').textContent = I18N.t(myRole === 'hero' ? 'role_banner_hero' : 'role_banner_cmd', { team: I18N.t('team_' + myTeam) });
+    const touch = document.body.classList.contains('touch');
+    $('#hud-role').textContent = I18N.t(myRole === 'hero' ? (touch ? 'role_banner_hero_touch' : 'role_banner_hero') : 'role_banner_cmd', { team: I18N.t('team_' + myTeam) });
     $('#hud-role').className = 'team-' + myTeam;
     setTimeout(() => $('#hud-role').classList.add('fade'), 7000); // tự ẩn cho gọn
     $('#hud-cmd').style.display = myRole === 'cmd' ? '' : 'none';
     $('#hud-hero').style.display = myRole === 'hero' ? '' : 'none';
     $('#zoom-follow').style.display = myRole === 'hero' ? '' : 'none';
+    $('#game-wrap').classList.toggle('hero-mode', myRole === 'hero');
+    joyStop();
     setDead(false);
     CardsUI.reset(); HeroUI.reset();
     if (myRole === 'hero') HeroUI.build(info.heroes[myTeam]);
@@ -98,7 +101,7 @@ const Game = (() => {
     lastFrame = performance.now();
     requestAnimationFrame(frame);
   }
-  function stop() { running = false; aim = null; setDead(false); }
+  function stop() { joyStop(); running = false; aim = null; setDead(false); }
 
   let hintTimer = null;
   function setHint(text, warn, sticky) {
@@ -248,7 +251,9 @@ const Game = (() => {
     const wrap = $('#game-wrap');
     dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = wrap.clientWidth, h = wrap.clientHeight;
-    const side = w > h * 0.95 && w >= 640;
+    // Tuỳ chọn trong ⚙ Cài đặt: auto (màn ngang → bên phải) | side (luôn bên phải) | bottom (luôn ở dưới)
+    const pref = localStorage.getItem('rc_dock') || 'auto';
+    const side = w >= 640 && (pref === 'side' || (pref === 'auto' && w > h * 0.95));
     wrap.classList.toggle('layout-side', side);
     wrap.classList.toggle('layout-bottom', !side);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
@@ -259,7 +264,9 @@ const Game = (() => {
       const dw = (dock.offsetWidth || 228) + 16;
       area = { x0: 52 * dpr, y0: top, x1: canvas.width - dw * dpr, y1: canvas.height - 6 * dpr };
     } else {
-      const dh = (dock.offsetHeight || 120) + 8;
+      // hero ở bố cục dưới: cụm nút nền trong suốt nằm đè lên map → chỉ chừa chỗ cho dải thông tin
+      const strip = myRole === 'hero' && $('#hud-hero .hh-info');
+      const dh = (strip ? strip.offsetHeight + 14 : dock.offsetHeight || 120) + 8;
       area = { x0: 0, y0: top, x1: canvas.width, y1: canvas.height - dh * dpr };
     }
     T0 = Math.max(4, Math.min((area.x1 - area.x0) / M.MAP_W, (area.y1 - area.y0) / M.MAP_H));
@@ -404,6 +411,52 @@ const Game = (() => {
     if (cam.follow) { if (cam.z < 1.3) setZoom(1.7); const h = heroes[myTeam]; if (h) centerOn(h.dx, h.dy); }
   };
 
+  // ---------------- Joystick ảo (điện thoại) ----------------
+  // Kéo núm → hero đi theo hướng đó (gửi lệnh đi tới điểm cách hero ~2 ô, 8 lần/giây). Thả ra → dừng.
+  // Hướng trên màn hình được đổi sang hướng trong map (đội Đỏ nhìn map xoay 180°).
+  const joy = { on: false, vx: 0, vy: 0, id: null, sent: 0 };
+  const joyEl = $('#joystick'), knob = joyEl.querySelector('.joy-knob');
+  function joyWorldDir() { return flip ? { x: -joy.vx, y: -joy.vy } : { x: joy.vx, y: joy.vy }; }
+  function joySet(e) {
+    const r = joyEl.querySelector('.joy-base').getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2, R = r.width / 2;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const l = Math.hypot(dx, dy);
+    if (l > R) { dx = (dx / l) * R; dy = (dy / l) * R; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const m = Math.min(1, l / R);
+    joy.vx = l ? (dx / Math.max(1, Math.hypot(dx, dy))) * m : 0;
+    joy.vy = l ? (dy / Math.max(1, Math.hypot(dx, dy))) * m : 0;
+  }
+  function joyStop() {
+    if (joy.on && running && heroes[myTeam]) {
+      const h = heroes[myTeam];
+      Net.send('input', { kind: 'hero_move', x: +h.x.toFixed(2), y: +h.y.toFixed(2) }); // dừng tại chỗ
+    }
+    joy.on = false; joy.id = null; joy.vx = joy.vy = 0;
+    knob.style.transform = '';
+    joyEl.classList.remove('active');
+  }
+  joyEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); joyEl.setPointerCapture(e.pointerId);
+    joy.on = true; joy.id = e.pointerId; joyEl.classList.add('active'); joySet(e); joy.sent = 0;
+  });
+  joyEl.addEventListener('pointermove', (e) => { if (joy.on && e.pointerId === joy.id) joySet(e); });
+  joyEl.addEventListener('pointerup', joyStop);
+  joyEl.addEventListener('pointercancel', joyStop);
+  function joyTick(dt) {
+    if (!joy.on || myRole !== 'hero') return;
+    joy.sent -= dt;
+    if (joy.sent > 0 || Math.hypot(joy.vx, joy.vy) < 0.2) return;
+    joy.sent = 0.12;
+    const h = heroes[myTeam];
+    if (!h || !h.alive) return;
+    const d = joyWorldDir(), k = 2.2;
+    const x = Math.max(0.5, Math.min(M.MAP_W - 0.5, h.x + d.x * k)), y = Math.max(0.5, Math.min(M.MAP_H - 0.5, h.y + d.y * k));
+    Net.send('input', { kind: 'hero_move', x: +x.toFixed(2), y: +y.toFixed(2) });
+    if (!cam.follow) setFollow(true);
+  }
+
   function heroAttack(prefer) { Net.send('input', { kind: 'hero_attack', prefer }); }
 
   function heroSkill(slot) {
@@ -421,7 +474,10 @@ const Game = (() => {
       return;
     }
     const msg = { kind: 'hero_skill', slot };
-    if (sk.aim === 'direction' && hover && inMap(hover)) { msg.x = +hover.x.toFixed(2); msg.y = +hover.y.toFixed(2); }
+    if (sk.aim === 'direction' && joy.on && Math.hypot(joy.vx, joy.vy) > 0.2 && heroes[myTeam]) {
+      const d = joyWorldDir(), h = heroes[myTeam]; // điện thoại: lướt theo hướng joystick
+      msg.x = +(h.x + d.x * 4).toFixed(2); msg.y = +(h.y + d.y * 4).toFixed(2);
+    } else if (sk.aim === 'direction' && hover && inMap(hover)) { msg.x = +hover.x.toFixed(2); msg.y = +hover.y.toFixed(2); }
     Net.send('input', msg);
   }
 
@@ -462,6 +518,7 @@ const Game = (() => {
       cam.y += (v.y - cam.y) * Math.min(1, dt * 5);
     }
     cam.shake = Math.max(0, cam.shake - dt * 2.5);
+    joyTick(dt);
     layout();
 
     const view = { g: ctx, T, dpr, clock, myTeam, toScreen, flip, map: M };
@@ -586,7 +643,7 @@ const Game = (() => {
     } else if (aim && aim.kind === 'skill' && heroes[myTeam]) {
       const h = snap.heroes[myTeam], sk = HEROES[h.type].skills[aim.slot];
       Render.rangeCircle(view, heroes[myTeam].dx, heroes[myTeam].dy, sk.range, 'rgba(255,255,255,0.6)');
-      Render.aimPreview(view, hover.x, hover.y, sk.radius || 1, true, sk.icon);
+      Render.aimPreview(view, hover.x, hover.y, sk.radius || 1, true, sk.icon, `skill_${h.type}_${aim.slot}`);
     }
   }
 

@@ -175,6 +175,8 @@
       </div>
       <!-- Chat dạng ngăn kéo (mở bằng 💬 hoặc Enter) -->
       <div class="card chat-card" id="game-chat-host"></div>
+      <!-- Joystick ảo để di chuyển hero (chỉ hiện trên màn cảm ứng) -->
+      <div id="joystick"><div class="joy-base"><div class="joy-knob"></div></div></div>
       <!-- Cửa hàng item của hero (js/hero-ui.js) — mua ở đâu cũng được -->
       <div id="shop-panel" class="card"></div>
       <!-- Hero chết: màn xám -->
@@ -206,6 +208,14 @@
       <label class="field">
         <span data-i18n="your_name"></span>
         <input id="inp-name-settings" maxlength="16">
+      </label>
+      <label class="field">
+        <span data-i18n="dock_pos"></span>
+        <select id="sel-dock">
+          <option value="auto" data-i18n="dock_auto"></option>
+          <option value="side" data-i18n="dock_side"></option>
+          <option value="bottom" data-i18n="dock_bottom"></option>
+        </select>
       </label>
       <label class="field">
         <span><span data-i18n="volume"></span> <b id="vol-val"></b></span>

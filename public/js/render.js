@@ -137,7 +137,7 @@ const Render = (() => {
   }
 
   // Bóng mờ khi ngắm (thẻ hoặc skill)
-  function aimPreview(v, x, y, r, ok, icon) {
+  function aimPreview(v, x, y, r, ok, icon, iconName) {
     const { g, T } = v;
     const p = v.toScreen(x, y);
     g.fillStyle = ok ? 'rgba(255,255,255,0.25)' : 'rgba(255,60,60,0.3)';
@@ -146,8 +146,8 @@ const Render = (() => {
     g.beginPath(); g.arc(p.x, p.y, Math.max(0.5, r) * T, 0, 7); g.fill(); g.stroke();
     if (icon) {
       g.globalAlpha = 0.85;
-      g.font = `${Math.round(T * 0.8)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(icon, p.x, p.y);
+      if (iconName && Art.image(iconName)) Render.icon(g, iconName, icon, p.x, p.y, T * 0.9);
+      else { g.font = `${Math.round(T * 0.8)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(icon, p.x, p.y); }
       g.globalAlpha = 1;
     }
   }

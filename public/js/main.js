@@ -9,6 +9,9 @@
   let inRoom = false;
   let current = 'screen-name';
 
+  // Màn cảm ứng → hiện joystick ảo cho hero
+  if (window.matchMedia && matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+
   // ---------- Màn hình ----------
   function show(id) {
     current = id;
@@ -35,6 +38,8 @@
   $('#sel-lang').onchange = (e) => I18N.setLang(e.target.value);
   I18N.apply();
 
+  $('#sel-dock').value = localStorage.getItem('rc_dock') || 'auto';
+  $('#sel-dock').onchange = (e) => { localStorage.setItem('rc_dock', e.target.value); if (Game.running) Game.resize(); };
   $('#inp-volume').value = Sfx.volume;
   $('#vol-val').textContent = Sfx.volume + '%';
   $('#inp-volume').oninput = (e) => { Sfx.setVolume(e.target.value); $('#vol-val').textContent = Sfx.volume + '%'; };
